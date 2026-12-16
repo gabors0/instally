@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.gabors0.Instally</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Instally</name>
+  <summary>Drag-and-drop installer for Linux AppImages</summary>
+
+  <developer id="io.github.gabors0">
+    <name>gabors0</name>
+  </developer>
+
+  <description>
+    <p>
+      Instally brings a smooth, drag-and-drop installation workflow to Linux AppImages.
+      Open any AppImage directly from your file manager or drag it into the Applications
+      drop zone to integrate it cleanly into your desktop.
+    </p>
+    <ul>
+      <li>Drag-and-drop installation with macOS-inspired tactile feedback</li>
+      <li>Automatic desktop launcher creation and icon extraction</li>
+      <li>File manager "Open With" integration for AppImage files</li>
+      <li>Clean management and uninstallation of integrated AppImages</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.gabors0.Instally.desktop</launchable>
+
+  <url type="homepage">https://github.com/gabors0/instally</url>
+  <url type="bugtracker">https://github.com/gabors0/instally/issues</url>
+  <url type="vcs-browser">https://github.com/gabors0/instally</url>
+
+  <categories>
+    <category>System</category>
+    <category>Utility</category>
+  </categories>
+
+  <keywords>
+    <keyword>AppImage</keyword>
+    <keyword>Installer</keyword>
+    <keyword>Desktop</keyword>
+    <keyword>Launcher</keyword>
+  </keywords>
+
+  <provides>
+    <binary>instally</binary>
+    <mediatype>application/vnd.appimage</mediatype>
+  </provides>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="0.1.0" date="2026-12-16">
+      <description>
+        <p>Initial release of Instally with drag-and-drop AppImage integration and Flatpak packaging.</p>
+      </description>
+    </release>
+  </releases>
+</component>

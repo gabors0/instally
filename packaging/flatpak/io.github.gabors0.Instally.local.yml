@@ -1,0 +1,46 @@
+# Fast local-binary Flatpak manifest for Instally.
+#
+# Packages a pre-built host release binary (`target/release/instally`) together
+# with the exact same desktop, icon, MIME, metainfo, and sandbox finish-args as
+# the primary manifest, without requiring org.freedesktop.Sdk.Extension.rust-stable.
+#
+# Usage:
+#   ./packaging/flatpak/build-flatpak.sh --local-binary --install
+#   ./packaging/flatpak/build-flatpak.sh --local-binary --bundle dist/instally.flatpak
+
+id: io.github.gabors0.Instally
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: instally
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=home
+  - --filesystem=xdg-data/applications:create
+  - --filesystem=xdg-data/icons:create
+  - --talk-name=org.freedesktop.Flatpak
+
+modules:
+  - name: instally
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 instally /app/bin/instally
+      - install -Dm644 io.github.gabors0.Instally.desktop /app/share/applications/io.github.gabors0.Instally.desktop
+      - install -Dm644 io.github.gabors0.Instally.svg /app/share/icons/hicolor/scalable/apps/io.github.gabors0.Instally.svg
+      - install -Dm644 io.github.gabors0.Instally.metainfo.xml /app/share/metainfo/io.github.gabors0.Instally.metainfo.xml
+      - install -Dm644 io.github.gabors0.Instally-mime.xml /app/share/mime/packages/io.github.gabors0.Instally-mime.xml
+    sources:
+      - type: file
+        path: ../../target/release/instally
+      - type: file
+        path: ../io.github.gabors0.Instally.desktop
+      - type: file
+        path: ../io.github.gabors0.Instally.svg
+      - type: file
+        path: ../io.github.gabors0.Instally.metainfo.xml
+      - type: file
+        path: ../io.github.gabors0.Instally-mime.xml

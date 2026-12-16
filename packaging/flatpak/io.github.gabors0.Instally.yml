@@ -1,0 +1,61 @@
+# Primary Flatpak manifest for Instally (full SDK build from source).
+#
+# Flathub / offline build notes:
+#   For Flathub submission (sandboxed builds without network access):
+#   1. Generate offline crate sources from the repository root:
+#        flatpak-cargo-generator Cargo.lock -o packaging/flatpak/cargo-sources.json
+#   2. Replace the local `type: dir` source below with a tagged `type: git` source
+#      and add `cargo-sources.json` to `sources`.
+#   3. Remove `--share=network` from `build-options.build-args`.
+#
+# For fast local iteration using a host-compiled release binary (without the
+# Rust SDK extension), use `io.github.gabors0.Instally.local.yml` or run:
+#   ./packaging/flatpak/build-flatpak.sh --local-binary --install
+
+id: io.github.gabors0.Instally
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: instally
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=home
+  - --filesystem=xdg-data/applications:create
+  - --filesystem=xdg-data/icons:create
+  - --talk-name=org.freedesktop.Flatpak
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/instally/cargo
+  # Local dev builds fetch crates over the network when cargo-sources.json is not present.
+  # Remove this entry when building offline for Flathub with cargo-sources.json.
+  build-args:
+    - --share=network
+
+modules:
+  - name: instally
+    buildsystem: simple
+    build-commands:
+      - |
+        if [ -f .cargo/config.toml ] || [ -f "${CARGO_HOME}/config.toml" ]; then
+          cargo build --release --offline -p instally-app
+        else
+          cargo build --release -p instally-app
+        fi
+      - install -Dm755 target/release/instally /app/bin/instally
+      - install -Dm644 packaging/io.github.gabors0.Instally.desktop /app/share/applications/io.github.gabors0.Instally.desktop
+      - install -Dm644 packaging/io.github.gabors0.Instally.svg /app/share/icons/hicolor/scalable/apps/io.github.gabors0.Instally.svg
+      - install -Dm644 packaging/io.github.gabors0.Instally.metainfo.xml /app/share/metainfo/io.github.gabors0.Instally.metainfo.xml
+      - install -Dm644 packaging/io.github.gabors0.Instally-mime.xml /app/share/mime/packages/io.github.gabors0.Instally-mime.xml
+    sources:
+      - type: dir
+        path: ../..
+      # Uncomment after generating offline crate sources for Flathub:
+      # - cargo-sources.json
