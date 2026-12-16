@@ -1,4 +1,4 @@
-name: CI
+name: CI & Flatpak Repo
 
 on:
   push:
@@ -8,6 +8,15 @@ on:
     branches:
       - main
   workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -50,38 +59,72 @@ jobs:
         run: appstreamcli validate --no-net packaging/io.github.gabors0.Instally.metainfo.xml
 
   flatpak:
-    name: Build Flatpak Bundle
+    name: Build Flatpak Repo & Bundle
     runs-on: ubuntu-latest
     needs: check-and-test
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Flatpak builder
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release -p instally-app
+
+      - name: Install Flatpak builder and GPG
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder
+          sudo apt-get install -y flatpak flatpak-builder gnupg
 
       - name: Add Flathub remote
         run: flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 
-      - name: Build Flatpak from manifest
+      - name: Build Flatpak OSTree repository
+        env:
+          FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+          FLATPAK_GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
         run: |
+          set -euo pipefail
+          GPG_ARGS=()
+          if [ -n "${FLATPAK_GPG_PRIVATE_KEY:-}" ] && [ -n "${FLATPAK_GPG_KEY_ID:-}" ]; then
+            export GNUPGHOME="$(mktemp -d)"
+            chmod 700 "$GNUPGHOME"
+            printf '%s\n' "$FLATPAK_GPG_PRIVATE_KEY" | gpg --batch --import
+            GPG_ARGS=(--gpg-sign="$FLATPAK_GPG_KEY_ID" --gpg-homedir="$GNUPGHOME")
+          fi
+
           flatpak-builder \
             --user \
             --force-clean \
             --install-deps-from=flathub \
+            --default-branch=stable \
             --repo=target/flatpak/repo \
+            "${GPG_ARGS[@]}" \
             target/flatpak/build \
-            packaging/flatpak/io.github.gabors0.Instally.yml
+            packaging/flatpak/io.github.gabors0.Instally.local.yml
 
-      - name: Export .flatpak bundle
+          flatpak build-update-repo \
+            --generate-static-deltas \
+            --title="Instally" \
+            "${GPG_ARGS[@]}" \
+            target/flatpak/repo
+
+          if [ -n "${GNUPGHOME:-}" ] && [ -d "${GNUPGHOME:-}" ]; then
+            rm -rf "$GNUPGHOME"
+          fi
+
+      - name: Export .flatpak single-file bundle
         run: |
           flatpak build-bundle \
             --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo \
             target/flatpak/repo \
             instally.flatpak \
-            io.github.gabors0.Instally
+            io.github.gabors0.Instally \
+            stable
 
       - name: Upload Flatpak bundle artifact
         uses: actions/upload-artifact@v4
@@ -89,3 +132,36 @@ jobs:
           name: instally-flatpak
           path: instally.flatpak
           if-no-files-found: error
+
+      - name: Stage GitHub Pages Flatpak repository
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          rm -rf _site
+          mkdir -p _site
+          cp -a target/flatpak/repo _site/repo
+          cp packaging/flatpak/io.github.gabors0.Instally.flatpakref _site/instally.flatpakref
+          cp packaging/flatpak/io.github.gabors0.Instally.flatpakref _site/io.github.gabors0.Instally.flatpakref
+          cp packaging/flatpak/io.github.gabors0.Instally.flatpakrepo _site/instally.flatpakrepo
+          cp packaging/io.github.gabors0.Instally.svg _site/io.github.gabors0.Instally.svg
+          cp packaging/flatpak/pages-index.html _site/index.html
+          touch _site/.nojekyll
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy-pages:
+    name: Publish Flatpak Repo to GitHub Pages
+    runs-on: ubuntu-latest
+    needs: flatpak
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

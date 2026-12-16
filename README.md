@@ -39,12 +39,12 @@
 
 Flatpak (`io.github.gabors0.Instally`) is the recommended way to install Instally.
 
-### From a `.flatpak` bundle
+### One-line install (`.flatpakref` — Recommended)
 
-Download the `instally.flatpak` bundle from Releases or a GitHub Actions workflow artifact, then install it for your user:
+Install directly from the GPG-signed GitHub Pages Flatpak repository (also enables automatic updates via `flatpak update`):
 
 ```bash
-flatpak install --user instally.flatpak
+flatpak install --user https://gabors0.github.io/instally/instally.flatpakref
 ```
 
 Run it from your application menu, via **Open With -> Instally** on any `.AppImage`, or from a terminal:
@@ -53,10 +53,19 @@ Run it from your application menu, via **Open With -> Instally** on any `.AppIma
 flatpak run io.github.gabors0.Instally /path/to/MyApp.AppImage
 ```
 
-To uninstall:
+To update or uninstall:
 
 ```bash
+flatpak update --user io.github.gabors0.Instally
 flatpak uninstall --user io.github.gabors0.Instally
+```
+
+### From a `.flatpak` bundle
+
+You can also download the single-file `instally.flatpak` bundle from a GitHub Actions workflow artifact and install it locally:
+
+```bash
+flatpak install --user instally.flatpak
 ```
 
 ### Build & install locally from source
