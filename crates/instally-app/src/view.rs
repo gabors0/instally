@@ -1,14 +1,15 @@
 use instally_core::{ConflictPolicy, format_bytes, is_likely_appimage};
 use rune::tok::motion;
 use rune::{
-    Color, Cursor, Cx, Drag, El, FileDialogOptions, Phase, ScrollSpec, Shadow, SurfaceFit,
-    TextStyle, Tx, col, el, icon, row, text, text_input,
+    Color, Cursor, Cx, Drag, El, FileDialogOptions, MotionBlur, Phase, ScrollSpec, Shadow,
+    SurfaceFit, TextStyle, Transition, Tx, col, el, icon, row, text, text_input,
 };
 
 use crate::assets::{
     CLOSE_ICON, CURVED_ARROW_ICON, FALLBACK_APP_ICON, FOLDER_ACTIVE_ICON, FOLDER_DARK_ICON,
     FOLDER_ICON, FOLDER_SMALL_ICON, LOGO_BADGE_ICON, PLUS_RETICLE_ICON, WARNING_ICON,
 };
+use crate::fx::{FX_DROP_HALO, FX_FOLDER_GLOW, FX_FOLDER_PULSE, FX_STAGE_GRAIN, fx_slot};
 use crate::state::{AppState, DragState, FOLDER_PRESETS, LoadedApp, Stage};
 use crate::theme::{Palette, palette};
 use crate::view_customize::{bottom_utility_bar, customize_drawer};
@@ -154,8 +155,9 @@ fn banners(s: &AppState, p: Palette) -> Option<El> {
     None
 }
 
-fn empty_source_slot(s: &AppState, p: Palette) -> El {
+fn empty_source_slot(s: &AppState, dark: bool, p: Palette) -> El {
     let highlight = s.os_drop_hover;
+    let dark_f = if dark { 1.0 } else { 0.0 };
 
     let reticle = el()
         .key("empty-drop-reticle")
@@ -178,6 +180,13 @@ fn empty_source_slot(s: &AppState, p: Palette) -> El {
         .center()
         .motion(motion::SNAPPY)
         .on_press(|_: &mut AppState, tx: &mut Tx| open_appimage_picker(tx))
+        .child(
+            fx_slot(FX_DROP_HALO, [if highlight { 1.0 } else { 0.0 }, dark_f, 0.0, 0.0])
+                .absolute(0.0, 0.0)
+                .size(ICON_SIZE, ICON_SIZE)
+                .radius(10.0)
+                .effect_bleed(24.0),
+        )
         .child(icon(&PLUS_RETICLE_ICON, 24.0).color(if highlight {
             p.accent
         } else {
@@ -398,14 +407,21 @@ fn draggable_app_icon(s: &AppState, app: &LoadedApp, p: Palette) -> El {
         })
         .live_offset(offset_binding)
         .live_scale(s.drag_scale.smooth(motion::SNAPPY))
+        .live_rotation(s.drag_rotation.smooth(motion::SNAPPY))
+        .motion_blur(MotionBlur::auto().with_smooth_shutter(true).with_max_radius(10.0))
         .on_drag(|s: &mut AppState, d: &mut Drag, tx: &mut Tx| match d.phase {
             Phase::Down => {
                 s.drag = DragState::Dragging { over_folder: false };
                 s.drag_offset.set([0.0, 0.0]);
                 s.drag_scale.set(1.07);
+                s.drag_rotation.set(0.0);
+                s.last_drag_dx = 0.0;
             }
             Phase::Move => {
                 s.drag_offset.set([d.dx, d.dy]);
+                let tilt = ((d.dx - s.last_drag_dx) * 0.011).clamp(-0.085, 0.085);
+                s.last_drag_dx = d.dx;
+                s.drag_rotation.set(tilt);
                 let over = s.point_hits_folder(d.window_point());
                 let prev_over = s.drag.is_over_folder();
                 if over != prev_over {
@@ -464,7 +480,8 @@ fn center_arrow(s: &AppState, p: Palette) -> El {
             text("Drop to install")
                 .key("arrow-drag-cue")
                 .font(TextStyle::new(10.5, 550.0))
-                .color(p.arrow_active),
+                .color(p.arrow_active)
+                .transition(Transition::scale(0.92).combined(Transition::opacity())),
         );
     }
 
@@ -472,7 +489,9 @@ fn center_arrow(s: &AppState, p: Palette) -> El {
 }
 
 fn destination_folder_slot(s: &AppState, dark: bool, p: Palette) -> El {
+    let dragging = s.drag.is_dragging();
     let over_folder = s.drag.is_over_folder();
+    let dark_f = if dark { 1.0 } else { 0.0 };
     let folder_art = if over_folder {
         &FOLDER_ACTIVE_ICON
     } else if dark {
@@ -484,24 +503,54 @@ fn destination_folder_slot(s: &AppState, dark: bool, p: Palette) -> El {
     let folder_reticle = el()
         .key("folder-icon-wrap")
         .size(104.0, SLOT_TOP_H)
-        .radius(10.0)
-        .fill(if over_folder {
-            p.accent_tint
-        } else {
-            Color::TRANSPARENT
-        })
-        .border(
-            if over_folder { 1.5 } else { 0.0 },
-            if over_folder {
-                p.accent
-            } else {
-                Color::TRANSPARENT
-            },
-        )
         .scale(if over_folder { 1.07 } else { 1.0 })
         .motion(motion::SNAPPY)
-        .center()
-        .child(icon(folder_art, 84.0));
+        .child(
+            fx_slot(
+                FX_FOLDER_GLOW,
+                [
+                    if dragging { 1.0 } else { 0.0 },
+                    if over_folder { 1.0 } else { 0.0 },
+                    dark_f,
+                    0.0,
+                ],
+            )
+            .absolute(0.0, 0.0)
+            .size(104.0, SLOT_TOP_H)
+            .radius(10.0)
+            .effect_bleed(28.0),
+        )
+        .child(
+            fx_slot(
+                FX_FOLDER_PULSE,
+                [if over_folder { 1.0 } else { 0.0 }, dark_f, 0.0, 0.0],
+            )
+            .absolute(0.0, 0.0)
+            .size(104.0, SLOT_TOP_H)
+            .radius(10.0)
+            .effect_bleed(24.0),
+        )
+        .child(
+            el()
+                .size(104.0, SLOT_TOP_H)
+                .radius(10.0)
+                .fill(if over_folder {
+                    p.accent_tint
+                } else {
+                    Color::TRANSPARENT
+                })
+                .border(
+                    if over_folder { 1.5 } else { 0.0 },
+                    if over_folder {
+                        p.accent
+                    } else {
+                        Color::TRANSPARENT
+                    },
+                )
+                .motion(motion::SNAPPY)
+                .center()
+                .child(icon(folder_art, 84.0)),
+        );
 
     let caption = if over_folder {
         el()
@@ -510,6 +559,8 @@ fn destination_folder_slot(s: &AppState, dark: bool, p: Palette) -> El {
             .py(3.5)
             .radius(4.0)
             .fill(p.accent)
+            .border_gradient(1.0, p.accent_rim_top, p.accent_rim_bottom)
+            .transition(Transition::scale(0.92).combined(Transition::opacity()))
             .child(
                 text("Release to install")
                     .font(TextStyle::new(11.0, 550.0))
@@ -752,7 +803,7 @@ fn destination_folder_slot(s: &AppState, dark: bool, p: Palette) -> El {
 fn dmg_stage(s: &AppState, dark: bool, p: Palette) -> El {
     let left_slot = match &s.stage {
         Stage::Loaded(app) => loaded_source_slot(s, app, p),
-        _ => empty_source_slot(s, p),
+        _ => empty_source_slot(s, dark, p),
     };
 
     let columns = row()
@@ -776,13 +827,26 @@ fn dmg_stage(s: &AppState, dark: bool, p: Palette) -> El {
         stage_inner = stage_inner.child(draggable_app_icon(s, app, p));
     }
 
+    let grain_amount = if dark { 0.014 } else { 0.009 };
+
     el()
         .key("dmg-stage")
         .w_full()
         .grow(1.0)
-        .py(if s.customize_open { 16.0 } else { 24.0 })
-        .center()
-        .child(stage_inner)
+        .child(
+            fx_slot(FX_STAGE_GRAIN, [grain_amount, 0.0, 0.0, 0.0])
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full(),
+        )
+        .child(
+            el()
+                .w_full()
+                .h_full()
+                .py(if s.customize_open { 16.0 } else { 24.0 })
+                .center()
+                .child(stage_inner),
+        )
 }
 
 pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
@@ -829,12 +893,12 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     match &s.stage {
         Stage::Installed(installed) => {
-            root = root.child(installed_view(installed, p));
+            root = root.child(installed_view(s, installed, dark, p));
         }
         Stage::Empty => {
             root = root
                 .child(dmg_stage(s, dark, p))
-                .child(bottom_utility_bar(s, p));
+                .child(bottom_utility_bar(s, dark, p));
         }
         Stage::Loaded(app) => {
             if s.customize_open {
@@ -853,11 +917,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     .scroll(ScrollSpec::default())
                     .child(expanded_body);
 
-                root = root.child(scroll).child(bottom_utility_bar(s, p));
+                root = root.child(scroll).child(bottom_utility_bar(s, dark, p));
             } else {
                 root = root
                     .child(dmg_stage(s, dark, p))
-                    .child(bottom_utility_bar(s, p));
+                    .child(bottom_utility_bar(s, dark, p));
             }
         }
     }

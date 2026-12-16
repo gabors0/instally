@@ -1,14 +1,22 @@
 use instally_core::collapse_tilde;
-use rune::{Color, Cursor, El, Shadow, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
+use rune::{
+    Color, Cursor, El, Shadow, SurfaceFit, TextStyle, Transition, Tx, col, el, icon, row, text,
+};
 
 use crate::assets::{
     CHECK_ICON, FALLBACK_APP_ICON, FOLDER_SMALL_ICON, LAUNCH_ICON, WARNING_ICON,
+};
+use crate::fx::{
+    FX_BUTTON_GLOW, FX_BUTTON_SHIMMER, FX_INSTALLED_CHECK_GLOW, FX_INSTALLED_SPARKLES,
+    FX_STAGE_GRAIN, fx_slot,
 };
 use crate::state::{AppState, InstalledView};
 use crate::theme::Palette;
 
 /// Stark industrial installed confirmation rendered directly on the open matte canvas.
-pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
+pub fn installed_view(s: &AppState, installed: &InstalledView, dark: bool, p: Palette) -> El {
+    let dark_f = if dark { 1.0 } else { 0.0 };
+    let hovered_f = if s.primary_btn_hovered { 1.0 } else { 0.0 };
     let icon_inner = match &installed.icon_pixels {
         Some(px) => el()
             .size(76.0, 76.0)
@@ -26,6 +34,12 @@ pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
         None => icon(&FALLBACK_APP_ICON, 76.0),
     };
 
+    let status_dot_glow = fx_slot(FX_INSTALLED_CHECK_GLOW, [dark_f, 0.0, 0.0, 0.0])
+        .absolute(56.0, 56.0)
+        .size(22.0, 22.0)
+        .radius(11.0)
+        .effect_bleed(14.0);
+
     let status_dot = el()
         .absolute(56.0, 56.0)
         .size(22.0, 22.0)
@@ -39,7 +53,16 @@ pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
         .key("installed-hero-icon")
         .size(80.0, 80.0)
         .center()
+        .transition(Transition::scale(0.90).combined(Transition::opacity()))
         .child(icon_inner)
+        .child(
+            fx_slot(FX_INSTALLED_SPARKLES, [dark_f, 0.0, 0.0, 0.0])
+                .absolute(0.0, 0.0)
+                .size(80.0, 80.0)
+                .radius(18.0)
+                .effect_bleed(26.0),
+        )
+        .child(status_dot_glow)
         .child(status_dot);
 
     let appimage_path = collapse_tilde(&installed.result.installed_path);
@@ -81,7 +104,7 @@ pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
         .w(472.0)
         .radius(6.0)
         .fill(p.chrome)
-        .border(1.0, p.border)
+        .border_gradient(1.0, p.surface_rim_top, p.surface_rim_bottom)
         .child(kv_row("Path", appimage_path, "installed-appimage-path", false));
 
     if let Some(desktop_path) = &installed.result.desktop_entry_path {
@@ -120,28 +143,49 @@ pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
         );
     }
 
-    let launch_btn = row()
+    let launch_btn = el()
         .key("btn-launch-app")
         .role("button")
         .label(format!("Launch {}", installed.app_name))
         .focusable(true)
         .cursor(Cursor::Pointer)
-        .items_center()
-        .gap(6.0)
-        .px(15.0)
-        .py(7.0)
         .radius(6.0)
         .fill(p.accent)
-        .border(1.0, p.accent)
+        .border_gradient(1.0, p.accent_rim_top, p.accent_rim_bottom)
         .hover(p.accent_hover)
         .press(p.accent_press)
         .press_scale(0.98)
+        .on_hover_change(|s: &mut AppState, over, _| {
+            s.primary_btn_hovered = over;
+        })
         .on_press(|s: &mut AppState| s.launch_installed())
-        .child(icon(&LAUNCH_ICON, 11.0).color(Color::WHITE))
         .child(
-            text("Launch")
-                .font(TextStyle::new(12.5, 600.0))
-                .color(Color::WHITE),
+            fx_slot(FX_BUTTON_GLOW, [hovered_f, dark_f, 0.0, 0.0])
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .radius(6.0)
+                .effect_bleed(22.0),
+        )
+        .child(
+            row()
+                .items_center()
+                .gap(6.0)
+                .px(15.0)
+                .py(7.0)
+                .child(icon(&LAUNCH_ICON, 11.0).color(Color::WHITE))
+                .child(
+                    text("Launch")
+                        .font(TextStyle::new(12.5, 600.0))
+                        .color(Color::WHITE),
+                ),
+        )
+        .child(
+            fx_slot(FX_BUTTON_SHIMMER, [hovered_f, dark_f, 0.0, 0.0])
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .radius(6.0),
         );
 
     let reveal_btn = row()
@@ -224,7 +268,7 @@ pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
         stage = stage.child(warn);
     }
 
-    stage.child(
+    let content = stage.child(
         row()
             .pt(2.0)
             .gap(8.0)
@@ -232,5 +276,18 @@ pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
             .child(launch_btn)
             .child(reveal_btn)
             .child(another_btn),
-    )
+    );
+
+    let grain_amount = if dark { 0.014 } else { 0.009 };
+
+    el()
+        .w_full()
+        .grow(1.0)
+        .child(
+            fx_slot(FX_STAGE_GRAIN, [grain_amount, 0.0, 0.0, 0.0])
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full(),
+        )
+        .child(content.w_full().h_full())
 }

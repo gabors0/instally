@@ -1,9 +1,10 @@
 use rune::tok::motion;
 use rune::{
-    Color, Cursor, El, TextEdit, TextStyle, Tx, col, el, icon, row, text, text_input,
+    Color, Cursor, El, TextEdit, TextStyle, Transition, Tx, col, el, icon, row, text, text_input,
 };
 
 use crate::assets::{CHEVRON_DOWN_ICON, CHEVRON_RIGHT_ICON};
+use crate::fx::{FX_BUTTON_GLOW, FX_BUTTON_SHIMMER, fx_slot};
 use crate::state::{AppState, LoadedApp, STANDARD_CATEGORIES, Stage};
 use crate::theme::Palette;
 
@@ -56,7 +57,8 @@ pub fn switch_control(
 
 /// Single-line edge-to-edge industrial bottom utility bar replacing both the old
 /// floating control card and the separate footer row.
-pub fn bottom_utility_bar(s: &AppState, p: Palette) -> El {
+pub fn bottom_utility_bar(s: &AppState, dark: bool, p: Palette) -> El {
+    let dark_f = if dark { 1.0 } else { 0.0 };
     let desktop_toggle = switch_control(
         "toggle-desktop-entry",
         ".desktop",
@@ -69,35 +71,43 @@ pub fn bottom_utility_bar(s: &AppState, p: Palette) -> El {
     );
 
     let seg_btn = |key: &'static str, title: &'static str, active: bool, set_move: bool| {
-        el()
+        let mut btn = el()
             .key(key)
             .role("button")
             .label(format!("{title} AppImage"))
             .focusable(true)
             .cursor(Cursor::Pointer)
-            .px(9.0)
-            .py(3.0)
             .radius(3.5)
-            .fill(if active {
-                p.control_active
-            } else {
-                Color::TRANSPARENT
-            })
-            .border(
-                if active { 1.0 } else { 0.0 },
-                if active { p.border } else { Color::TRANSPARENT },
-            )
             .hover(if active {
                 Color::TRANSPARENT
             } else {
                 p.control_hover
             })
-            .on_press(move |s: &mut AppState| s.move_file = set_move)
-            .child(
+            .on_press(move |s: &mut AppState| s.move_file = set_move);
+
+        if active {
+            btn = btn.child(
+                el()
+                    .key(format!("{key}-pill"))
+                    .matched("move-copy-pill")
+                    .matched_in_place()
+                    .absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .radius(3.5)
+                    .fill(p.control_active)
+                    .border(1.0, p.border)
+                    .a11y_hidden(),
+            );
+        }
+
+        btn.child(
+            el().px(9.0).py(3.0).child(
                 text(title)
                     .font(TextStyle::new(11.5, if active { 600.0 } else { 500.0 }))
                     .color(if active { p.text } else { p.text_secondary }),
-            )
+            ),
+        )
     };
 
     let move_copy_segment = row()
@@ -169,38 +179,68 @@ pub fn bottom_utility_bar(s: &AppState, p: Palette) -> El {
         entry_btn = entry_btn.opacity(0.5);
     }
 
-    let mut install_btn = row()
+    let hovered_f = if has_loaded && s.primary_btn_hovered {
+        1.0
+    } else {
+        0.0
+    };
+
+    let mut install_btn = el()
         .key("btn-install")
         .role("button")
         .label("Install AppImage")
         .focusable(has_loaded)
-        .items_center()
-        .gap(4.0)
-        .px(14.0)
-        .py(5.5)
         .radius(6.0)
-        .fill(if has_loaded { p.accent } else { p.control_bg })
-        .border(
-            1.0,
-            if has_loaded { p.accent } else { p.border },
-        )
-        .child(
-            text("Install →")
-                .font(TextStyle::new(12.0, 600.0))
-                .color(if has_loaded {
-                    Color::WHITE
-                } else {
-                    p.text_muted
-                }),
-        );
+        .fill(if has_loaded { p.accent } else { p.control_bg });
 
     if has_loaded {
         install_btn = install_btn
+            .border_gradient(1.0, p.accent_rim_top, p.accent_rim_bottom)
             .cursor(Cursor::Pointer)
             .hover(p.accent_hover)
             .press(p.accent_press)
             .press_scale(0.98)
-            .on_press(|s: &mut AppState, tx: &mut Tx| s.run_install(tx));
+            .on_hover_change(|s: &mut AppState, over, _| {
+                s.primary_btn_hovered = over;
+            })
+            .on_press(|s: &mut AppState, tx: &mut Tx| s.run_install(tx))
+            .child(
+                fx_slot(FX_BUTTON_GLOW, [hovered_f, dark_f, 0.0, 0.0])
+                    .absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .radius(6.0)
+                    .effect_bleed(22.0),
+            );
+    } else {
+        install_btn = install_btn.border(1.0, p.border);
+    }
+
+    install_btn = install_btn.child(
+        row()
+            .items_center()
+            .gap(4.0)
+            .px(14.0)
+            .py(5.5)
+            .child(
+                text("Install →")
+                    .font(TextStyle::new(12.0, 600.0))
+                    .color(if has_loaded {
+                        Color::WHITE
+                    } else {
+                        p.text_muted
+                    }),
+            ),
+    );
+
+    if has_loaded {
+        install_btn = install_btn.child(
+            fx_slot(FX_BUTTON_SHIMMER, [hovered_f, dark_f, 0.0, 0.0])
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .radius(6.0),
+        );
     }
 
     row()
@@ -443,6 +483,7 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
         .gap(10.0)
         .fill(p.drawer)
         .border_sides([1.0, 0.0, 0.0, 0.0], p.hairline)
+        .transition(Transition::opacity())
         .child(row().w_full().gap(10.0).child(name_field).child(comment_field))
         .child(
             col()

@@ -162,6 +162,11 @@ pub struct AppState {
     pub drag: DragState,
     pub drag_offset: Live<[f32; 2]>,
     pub drag_scale: Live<f32>,
+    pub drag_rotation: Live<f32>,
+    pub last_drag_dx: f32,
+    pub primary_btn_hovered: bool,
+    pub install_burst_pending: bool,
+    pub install_burst_snapshot: bool,
     pub folder_rect: Option<[f32; 4]>,
     pub stage_rect: Option<[f32; 4]>,
     pub icon_well_rect: Option<[f32; 4]>,
@@ -194,6 +199,11 @@ impl AppState {
             drag: DragState::Idle,
             drag_offset: Live::new([0.0, 0.0]),
             drag_scale: Live::new(1.0),
+            drag_rotation: Live::new(0.0),
+            last_drag_dx: 0.0,
+            primary_btn_hovered: false,
+            install_burst_pending: false,
+            install_burst_snapshot: false,
             folder_rect: None,
             stage_rect: None,
             icon_well_rect: None,
@@ -236,6 +246,9 @@ impl AppState {
         self.customize_open = false;
         self.show_raw_desktop = false;
         self.editing_target_dir = false;
+        self.primary_btn_hovered = false;
+        self.install_burst_pending = false;
+        self.install_burst_snapshot = false;
         self.error_banner = None;
         self.status_notice = None;
         self.sync_window_height(tx);
@@ -245,6 +258,8 @@ impl AppState {
         self.drag = DragState::Idle;
         self.drag_offset.set([0.0, 0.0]);
         self.drag_scale.set(1.0);
+        self.drag_rotation.set(0.0);
+        self.last_drag_dx = 0.0;
     }
 
     pub fn set_target_dir_raw(&mut self, raw: &str) {
@@ -422,6 +437,9 @@ impl AppState {
                 self.status_notice = None;
                 self.customize_open = false;
                 self.show_raw_desktop = false;
+                self.primary_btn_hovered = false;
+                self.install_burst_pending = true;
+                self.install_burst_snapshot = false;
                 self.stage = Stage::Installed(Box::new(InstalledView {
                     app_name,
                     icon_pixels,
@@ -504,6 +522,9 @@ pub fn scene_empty(s: &mut AppState) {
     s.show_raw_desktop = false;
     s.os_drop_hover = false;
     s.has_conflict = false;
+    s.primary_btn_hovered = false;
+    s.install_burst_pending = false;
+    s.install_burst_snapshot = false;
     s.error_banner = None;
     s.status_notice = None;
     s.reset_drag();
@@ -532,6 +553,7 @@ pub fn scene_dragging(s: &mut AppState) {
     // so both the lifted app icon and the open industrial Applications folder underneath read clearly.
     s.drag_offset.set([264.0, -22.0]);
     s.drag_scale.set(1.07);
+    s.drag_rotation.set(0.045);
 }
 
 pub fn scene_customize(s: &mut AppState) {
@@ -566,4 +588,5 @@ pub fn scene_installed(s: &mut AppState) {
             warnings: Vec::new(),
         },
     }));
+    s.install_burst_snapshot = true;
 }

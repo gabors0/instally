@@ -12,3 +12,4 @@ path = "src/main.rs"
 [dependencies]
 instally-core = { path = "../instally-core" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "e4bddebf32c5f3d5cc8e9be4dae9fdf0aa5ae734", features = ["native-file-dialog"] }
+rune-fx = { git = "https://github.com/anomalyco/rune", rev = "e4bddebf32c5f3d5cc8e9be4dae9fdf0aa5ae734" }

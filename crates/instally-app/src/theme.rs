@@ -34,6 +34,8 @@ pub struct Palette {
     pub hairline: Color,
     pub border: Color,
     pub border_strong: Color,
+    pub surface_rim_top: Color,
+    pub surface_rim_bottom: Color,
 
     pub text: Color,
     pub text_secondary: Color,
@@ -46,6 +48,8 @@ pub struct Palette {
     pub accent_tint: Color,
     pub accent_border: Color,
     pub accent_text: Color,
+    pub accent_rim_top: Color,
+    pub accent_rim_bottom: Color,
 
     pub arrow_idle: Color,
     pub arrow_active: Color,
@@ -83,6 +87,8 @@ pub fn palette(dark: bool) -> Palette {
             hairline: Color::WHITE.alpha(0.09),
             border: Color::WHITE.alpha(0.13),
             border_strong: Color::WHITE.alpha(0.24),
+            surface_rim_top: Color::WHITE.alpha(0.19),
+            surface_rim_bottom: Color::WHITE.alpha(0.08),
 
             text: rgb(0xf2f2f4),
             text_secondary: rgb(0x9a9aa4),
@@ -95,6 +101,8 @@ pub fn palette(dark: bool) -> Palette {
             accent_tint: brand_dark_mode().alpha(0.14),
             accent_border: brand_dark_mode().alpha(0.82),
             accent_text: rgb(0xc4b2ed),
+            accent_rim_top: Color::WHITE.alpha(0.30),
+            accent_rim_bottom: Color::BLACK.alpha(0.22),
 
             arrow_idle: rgb(0x4c4c56),
             arrow_active: rgb(0xa38ad9),
@@ -130,6 +138,8 @@ pub fn palette(dark: bool) -> Palette {
             hairline: Color::BLACK.alpha(0.10),
             border: Color::BLACK.alpha(0.14),
             border_strong: Color::BLACK.alpha(0.26),
+            surface_rim_top: Color::WHITE.alpha(0.62),
+            surface_rim_bottom: Color::BLACK.alpha(0.16),
 
             text: rgb(0x141416),
             text_secondary: rgb(0x5c5c66),
@@ -142,6 +152,8 @@ pub fn palette(dark: bool) -> Palette {
             accent_tint: brand_light_mode().alpha(0.09),
             accent_border: brand_light_mode().alpha(0.78),
             accent_text: rgb(0x58408a),
+            accent_rim_top: Color::WHITE.alpha(0.34),
+            accent_rim_bottom: Color::BLACK.alpha(0.20),
 
             arrow_idle: rgb(0x9a9aa4),
             arrow_active: brand_light_mode(),
