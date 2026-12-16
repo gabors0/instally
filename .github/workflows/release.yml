@@ -1,0 +1,91 @@
+name: Release Linux Tarball
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and attach tarball to (e.g. v1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-tarball:
+    name: Build & Upload Linux x86_64 Tarball
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve-tag.outputs.tag }}
+    steps:
+      - name: Resolve target tag
+        id: resolve-tag
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.resolve-tag.outputs.tag }}
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release -p instally-app
+
+      - name: Package Linux x86_64 tarball
+        env:
+          TAG: ${{ steps.resolve-tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          strip target/release/instally
+          PKG_DIR="instally-${TAG}-linux-x86_64"
+          rm -rf dist
+          mkdir -p "dist/${PKG_DIR}"
+          install -Dm755 target/release/instally "dist/${PKG_DIR}/instally"
+          install -Dm644 LICENSE "dist/${PKG_DIR}/LICENSE"
+          install -Dm644 README.md "dist/${PKG_DIR}/README.md"
+          tar --owner=0 --group=0 --numeric-owner -czf "${PKG_DIR}.tar.gz" -C dist "${PKG_DIR}"
+          sha256sum "${PKG_DIR}.tar.gz"
+
+      - name: Upload tarball to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.resolve-tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          TARBALL="instally-${TAG}-linux-x86_64.tar.gz"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${TARBALL}" --clobber
+          else
+            gh release create "${TAG}" "${TARBALL}" --generate-notes
+          fi
+
+  notify-flatpark:
+    name: Notify FlatPark of New Release
+    needs: build-tarball
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    # A FlatPark hiccup should never fail a release.
+    continue-on-error: true
+    steps:
+      - uses: flatpark/publish-action@v1
+        with:
+          app-id: io.github.gabors0.Instally
+          tag: ${{ needs.build-tarball.outputs.tag }}
