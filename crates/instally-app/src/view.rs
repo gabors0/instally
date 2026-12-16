@@ -7,11 +7,12 @@ use rune::{
 
 use crate::assets::{
     CLOSE_ICON, CURVED_ARROW_ICON, FALLBACK_APP_ICON, FOLDER_ACTIVE_ICON, FOLDER_DARK_ICON,
-    FOLDER_ICON, FOLDER_SMALL_ICON, LOGO_BADGE_ICON, PLUS_RETICLE_ICON, WARNING_ICON,
+    FOLDER_ICON, FOLDER_SMALL_ICON, PLUS_RETICLE_ICON, WARNING_ICON,
 };
 use crate::fx::{FX_DROP_HALO, FX_FOLDER_GLOW, FX_FOLDER_PULSE, FX_STAGE_GRAIN, fx_slot};
 use crate::state::{AppState, DragState, FOLDER_PRESETS, LoadedApp, Stage};
 use crate::theme::{Palette, palette};
+use crate::titlebar::unified_titlebar;
 use crate::view_customize::{bottom_utility_bar, customize_drawer};
 use crate::view_installed::installed_view;
 
@@ -52,29 +53,6 @@ fn open_folder_picker(s: &AppState, tx: &mut Tx) {
         Ok(None) => {}
         Err(err) => s.error_banner = Some(format!("Folder picker error: {err}")),
     });
-}
-
-fn header_strip(p: Palette) -> El {
-    row()
-        .key("header-bar")
-        .w_full()
-        .h(36.0)
-        .px(14.0)
-        .fill(p.canvas)
-        .border_sides([0.0, 0.0, 1.0, 0.0], p.hairline)
-        .items_center()
-        .justify_between()
-        .child(
-            row()
-                .items_center()
-                .gap(7.0)
-                .child(icon(&LOGO_BADGE_ICON, 18.0))
-                .child(
-                    text("instally")
-                        .font(TextStyle::new(12.5, 600.0).mono())
-                        .color(p.text),
-                ),
-        )
 }
 
 fn banners(s: &AppState, p: Palette) -> Option<El> {
@@ -885,7 +863,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 s.load_appimage_path(path.clone());
             }
         })
-        .child(header_strip(p));
+        .child(unified_titlebar(s, cx, p));
 
     if let Some(banner) = banners(s, p) {
         root = root.child(banner);

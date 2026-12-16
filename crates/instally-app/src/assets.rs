@@ -113,6 +113,37 @@ pub static CLOSE_ICON: Icon = Icon::svg(
 </svg>"#,
 );
 
+/// Crisp symbolic fallback icons for custom title bar window controls when an OS icon theme
+/// does not provide `window-*-symbolic` icons.
+pub static WIN_MINIMIZE_ICON: Icon = Icon::svg(
+    "instally-win-minimize",
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <path d="M 3.5 8.5 L 12.5 8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+</svg>"#,
+);
+
+pub static WIN_MAXIMIZE_ICON: Icon = Icon::svg(
+    "instally-win-maximize",
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <rect x="3.5" y="3.5" width="9" height="9" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.35"/>
+</svg>"#,
+);
+
+pub static WIN_RESTORE_ICON: Icon = Icon::svg(
+    "instally-win-restore",
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <rect x="3.2" y="5.2" width="7.6" height="7.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/>
+  <path d="M 5.6 5.2 V 4.2 C 5.6 3.55 6.15 3.0 6.8 3.0 H 11.8 C 12.45 3.0 13.0 3.55 13.0 4.2 V 9.2 C 13.0 9.85 12.45 10.4 11.8 10.4 H 10.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+</svg>"#,
+);
+
+pub static WIN_CLOSE_ICON: Icon = Icon::svg(
+    "instally-win-close",
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <path d="M 4.2 4.2 L 11.8 11.8 M 11.8 4.2 L 4.2 11.8" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/>
+</svg>"#,
+);
+
 pub static CHEVRON_RIGHT_ICON: Icon = Icon::svg(
     "instally-chevron-right",
     r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">

@@ -4,17 +4,19 @@ mod assets;
 mod fx;
 mod state;
 mod theme;
+mod titlebar;
 mod view;
 mod view_customize;
 mod view_installed;
 
-use rune::{App, AppSpec, ColorScheme};
+use rune::{App, AppSpec, ColorScheme, Titlebar};
 
 use crate::fx::InstallyFx;
 use crate::state::{
     AppState, WINDOW_HEIGHT_COMPACT, WINDOW_WIDTH, scene_customize, scene_dragging, scene_empty,
     scene_installed, scene_loaded, scene_loaded_dark,
 };
+use crate::titlebar::TITLEBAR_HEIGHT;
 use crate::view::view;
 
 fn main() {
@@ -39,7 +41,14 @@ fn main() {
     App::new(spec)
         .app_id("io.github.gabors0.Instally")
         .color_scheme(ColorScheme::System)
+        .titlebar(Titlebar::new(TITLEBAR_HEIGHT).own_frame(true).controls(false))
         .compositor(InstallyFx::default())
+        .on_focus(|s, focused, _| {
+            s.window_focused = focused;
+            if !focused {
+                s.hovered_titlebar_btn = None;
+            }
+        })
         .on_open_files(|s, files, _| {
             if let Some(first) = files.first() {
                 s.load_appimage_path(first.clone());
@@ -174,5 +183,93 @@ mod tests {
         assert!(has_id("btn-launch-app"));
         assert!(has_id("btn-show-folder"));
         assert!(has_id("btn-install-another"));
+    }
+
+    #[test]
+    fn unified_titlebar_places_logo_and_buttons_on_opposite_sides() {
+        use crate::titlebar::{ButtonLayout, ButtonsSide, WindowButton};
+
+        let mut rt = runtime_for_scene(scene_loaded, (WINDOW_WIDTH, WINDOW_HEIGHT_COMPACT));
+        rt.update(|s, _| {
+            s.titlebar_layout_override = Some(ButtonLayout {
+                side: ButtonsSide::Right,
+                buttons: vec![
+                    WindowButton::Minimize,
+                    WindowButton::Maximize,
+                    WindowButton::Close,
+                ],
+            });
+        });
+        rt.frame(1.0 / 60.0);
+
+        let (brand_x, _) = rt.find("titlebar-brand").expect("titlebar brand");
+        let (controls_x, _) = rt.find("titlebar-controls").expect("titlebar controls");
+        assert!(
+            brand_x < controls_x,
+            "With right-side buttons, logo/title ({brand_x}) must sit left of controls ({controls_x})"
+        );
+        assert!(rt.find("btn-window-minimize").is_some());
+        assert!(rt.find("btn-window-maximize").is_some());
+        assert!(rt.find("btn-window-close").is_some());
+
+        // Flip to left-side window buttons (macOS/Ubuntu style): brand moves to the right.
+        rt.update(|s, tx| {
+            s.titlebar_layout_override = Some(ButtonLayout {
+                side: ButtonsSide::Left,
+                buttons: vec![
+                    WindowButton::Close,
+                    WindowButton::Minimize,
+                    WindowButton::Maximize,
+                ],
+            });
+            tx.instant();
+        });
+        rt.frame(2.0 / 60.0);
+
+        let (brand_x_left, _) = rt.find("titlebar-brand").expect("titlebar brand");
+        let (controls_x_left, _) = rt.find("titlebar-controls").expect("titlebar controls");
+        assert!(
+            controls_x_left < brand_x_left,
+            "With left-side buttons, controls ({controls_x_left}) must sit left of logo/title ({brand_x_left})"
+        );
+    }
+
+    #[test]
+    fn titlebar_maximize_button_tracks_maximized_state_and_hides_on_server_decorations() {
+        use crate::titlebar::{ButtonLayout, ButtonsSide, WindowButton};
+
+        let mut rt = runtime_for_scene(scene_loaded, (WINDOW_WIDTH, WINDOW_HEIGHT_COMPACT));
+        rt.update(|s, _| {
+            s.titlebar_layout_override = Some(ButtonLayout {
+                side: ButtonsSide::Right,
+                buttons: vec![
+                    WindowButton::Minimize,
+                    WindowButton::Maximize,
+                    WindowButton::Close,
+                ],
+            });
+        });
+        rt.frame(1.0 / 60.0);
+
+        let max_label = |rt: &Runtime<AppState>| {
+            rt.accessibility_tree()
+                .nodes
+                .iter()
+                .find(|(_, n)| n.author_id() == Some("btn-window-maximize"))
+                .and_then(|(_, n)| n.label().map(str::to_owned))
+        };
+        assert_eq!(max_label(&rt).as_deref(), Some("Maximize window"));
+
+        rt.set_maximized(true);
+        rt.frame(2.0 / 60.0);
+        assert_eq!(max_label(&rt).as_deref(), Some("Restore window"));
+
+        // When the OS draws server-side decorations (e.g. RUNE_LINUX_FRAME=0), hide duplicate controls.
+        rt.set_window_manager_state(
+            rune::WindowManagerState::default().with_decoration_mode(rune::DecorationMode::Server),
+        );
+        rt.frame(3.0 / 60.0);
+        assert!(rt.find("titlebar-brand").is_some());
+        assert!(rt.find("btn-window-close").is_none());
     }
 }

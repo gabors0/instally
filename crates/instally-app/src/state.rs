@@ -9,6 +9,7 @@ use instally_core::{
 use rune::{Live, Pixels, TextEdit, Tx};
 
 use crate::assets::{SAMPLE_OBSIDIAN_SVG, decode_extracted_icon};
+use crate::titlebar::{ButtonLayout, WindowButton};
 
 pub const STANDARD_CATEGORIES: [&str; 8] = [
     "Utility",
@@ -165,6 +166,9 @@ pub struct AppState {
     pub drag_rotation: Live<f32>,
     pub last_drag_dx: f32,
     pub primary_btn_hovered: bool,
+    pub window_focused: bool,
+    pub hovered_titlebar_btn: Option<WindowButton>,
+    pub titlebar_layout_override: Option<ButtonLayout>,
     pub install_burst_pending: bool,
     pub install_burst_snapshot: bool,
     pub folder_rect: Option<[f32; 4]>,
@@ -202,6 +206,9 @@ impl AppState {
             drag_rotation: Live::new(0.0),
             last_drag_dx: 0.0,
             primary_btn_hovered: false,
+            window_focused: true,
+            hovered_titlebar_btn: None,
+            titlebar_layout_override: None,
             install_burst_pending: false,
             install_burst_snapshot: false,
             folder_rect: None,
@@ -523,6 +530,8 @@ pub fn scene_empty(s: &mut AppState) {
     s.os_drop_hover = false;
     s.has_conflict = false;
     s.primary_btn_hovered = false;
+    s.window_focused = true;
+    s.hovered_titlebar_btn = None;
     s.install_burst_pending = false;
     s.install_burst_snapshot = false;
     s.error_banner = None;
