@@ -1,8 +1,10 @@
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
+use instally_core::{host_xdg_data_home, is_flatpak};
 use rune::tok::motion;
 use rune::{
     Color, Cursor, Cx, DecorationMode, El, ImageLimits, Pixels, SurfaceFit, SvgRasterOptions,
@@ -289,15 +291,33 @@ fn window_control_button(
 // Desktop environment detection & OS button layout parsing
 // ---------------------------------------------------------------------------
 
-fn xdg_config_dir() -> Option<PathBuf> {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .filter(|v| !v.is_empty())
-                .map(|h| PathBuf::from(h).join(".config"))
-        })
+/// Pure, testable resolution for the host desktop's XDG config directory.
+///
+/// Inside a Flatpak sandbox, `XDG_CONFIG_HOME` is rewritten to `~/.var/app/<app-id>/config`,
+/// which never contains host desktop files (`kwinrc`, `kdeglobals`, `gtk-4.0/settings.ini`).
+/// When `in_flatpak` is `true`, this resolves to `$HOME/.config` instead.
+fn resolve_host_xdg_config_dir(
+    in_flatpak: bool,
+    xdg_config_home: Option<OsString>,
+    home: Option<OsString>,
+) -> Option<PathBuf> {
+    if !in_flatpak
+        && let Some(dir) = xdg_config_home
+        && !dir.is_empty()
+    {
+        return Some(PathBuf::from(dir));
+    }
+
+    home.filter(|h| !h.is_empty())
+        .map(|h| PathBuf::from(h).join(".config"))
+}
+
+fn host_xdg_config_dir() -> Option<PathBuf> {
+    resolve_host_xdg_config_dir(
+        is_flatpak(),
+        std::env::var_os("XDG_CONFIG_HOME"),
+        std::env::var_os("HOME"),
+    )
 }
 
 fn desktop_has_entry(target: &str) -> bool {
@@ -472,12 +492,12 @@ pub fn parse_gtk_settings_ini_button_layout(contents: &str) -> Option<ButtonLayo
 }
 
 fn read_kwinrc_button_layout() -> Option<ButtonLayout> {
-    let contents = std::fs::read_to_string(xdg_config_dir()?.join("kwinrc")).ok()?;
+    let contents = std::fs::read_to_string(host_xdg_config_dir()?.join("kwinrc")).ok()?;
     parse_kwinrc_button_layout(&contents)
 }
 
 fn read_gtk_settings_ini_button_layout() -> Option<ButtonLayout> {
-    let config = xdg_config_dir()?;
+    let config = host_xdg_config_dir()?;
     for dir in ["gtk-4.0", "gtk-3.0"] {
         if let Ok(contents) = std::fs::read_to_string(config.join(dir).join("settings.ini"))
             && let Some(layout) = parse_gtk_settings_ini_button_layout(&contents)
@@ -489,6 +509,11 @@ fn read_gtk_settings_ini_button_layout() -> Option<ButtonLayout> {
 }
 
 fn read_gsettings_value(schema: &str, key: &str) -> Option<String> {
+    // Inside a Flatpak sandbox, `gsettings` reads the Freedesktop runtime's default schemas
+    // (`Adwaita`, `appmenu:close`) rather than the host desktop's dconf database.
+    if is_flatpak() {
+        return None;
+    }
     let out = Command::new("gsettings")
         .args(["get", schema, key])
         .output()
@@ -535,9 +560,10 @@ fn push_unique_theme(themes: &mut Vec<String>, name: &str) {
 
 fn detect_icon_theme_candidates() -> Vec<String> {
     let mut themes = Vec::new();
+    let kde = is_kde_desktop();
 
-    if let Some(config) = xdg_config_dir() {
-        if is_kde_desktop()
+    if let Some(config) = host_xdg_config_dir() {
+        if kde
             && let Ok(contents) = std::fs::read_to_string(config.join("kdeglobals"))
             && let Some(theme) = parse_ini_key(&contents, "Icons", "Theme")
         {
@@ -552,7 +578,7 @@ fn detect_icon_theme_candidates() -> Vec<String> {
             }
         }
 
-        if !is_kde_desktop()
+        if !kde
             && let Ok(contents) = std::fs::read_to_string(config.join("kdeglobals"))
             && let Some(theme) = parse_ini_key(&contents, "Icons", "Theme")
         {
@@ -561,12 +587,18 @@ fn detect_icon_theme_candidates() -> Vec<String> {
     }
 
     if themes.is_empty()
+        && !kde
         && let Some(theme) = read_gsettings_value("org.gnome.desktop.interface", "icon-theme")
     {
         push_unique_theme(&mut themes, &theme);
     }
 
-    for fallback in ["breeze-dark", "breeze", "Adwaita", "hicolor"] {
+    let fallbacks: &[&str] = if kde {
+        &["breeze-dark", "breeze", "Adwaita", "hicolor"]
+    } else {
+        &["Adwaita", "breeze-dark", "breeze", "hicolor"]
+    };
+    for fallback in fallbacks {
         push_unique_theme(&mut themes, fallback);
     }
 
@@ -581,21 +613,15 @@ fn icon_search_roots() -> Vec<PathBuf> {
         }
     };
 
-    if let Some(data_home) = std::env::var_os("XDG_DATA_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .filter(|v| !v.is_empty())
-                .map(|h| PathBuf::from(h).join(".local/share"))
-        })
-    {
-        push_existing(data_home.join("icons"));
-    }
+    push_existing(host_xdg_data_home().join("icons"));
 
     if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
         push_existing(PathBuf::from(home).join(".icons"));
     }
+
+    // Host icon theme mounts when running inside a Flatpak sandbox.
+    push_existing(PathBuf::from("/run/host/user-share/icons"));
+    push_existing(PathBuf::from("/run/host/share/icons"));
 
     let data_dirs = std::env::var("XDG_DATA_DIRS")
         .ok()
@@ -605,8 +631,6 @@ fn icon_search_roots() -> Vec<PathBuf> {
         push_existing(PathBuf::from(dir).join("icons"));
     }
 
-    // Host icon theme path when running inside a Flatpak sandbox.
-    push_existing(PathBuf::from("/run/host/share/icons"));
     push_existing(PathBuf::from("/usr/share/icons"));
 
     roots
@@ -869,5 +893,27 @@ Directories=16x16/actions,symbolic/ui,scalable/actions
         let (inherits, dirs) = parse_index_theme(index);
         assert_eq!(inherits, vec!["AdwaitaLegacy", "hicolor"]);
         assert_eq!(dirs, vec!["16x16/actions", "symbolic/ui", "scalable/actions"]);
+    }
+
+    #[test]
+    fn host_xdg_config_dir_ignores_flatpak_sandbox_override() {
+        let home = Some(OsString::from("/home/alice"));
+        let sandboxed = Some(OsString::from(
+            "/home/alice/.var/app/io.github.gabors0.Instally/config",
+        ));
+        let custom = Some(OsString::from("/custom/config"));
+
+        assert_eq!(
+            resolve_host_xdg_config_dir(true, sandboxed, home.clone()),
+            Some(PathBuf::from("/home/alice/.config"))
+        );
+        assert_eq!(
+            resolve_host_xdg_config_dir(false, custom, home.clone()),
+            Some(PathBuf::from("/custom/config"))
+        );
+        assert_eq!(
+            resolve_host_xdg_config_dir(false, None, home),
+            Some(PathBuf::from("/home/alice/.config"))
+        );
     }
 }
