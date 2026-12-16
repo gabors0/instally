@@ -27,6 +27,25 @@
 
   <launchable type="desktop-id">io.github.gabors0.Instally.desktop</launchable>
 
+  <screenshots>
+    <screenshot type="default">
+      <caption>Drag an AppImage onto the destination folder to install</caption>
+      <image type="source" width="1280" height="848">https://raw.githubusercontent.com/gabors0/instally/main/docs/screenshots/loaded.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Tactile drag-to-folder installation with drop target highlight</caption>
+      <image type="source" width="1280" height="848">https://raw.githubusercontent.com/gabors0/instally/main/docs/screenshots/dragging.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Customize destination folder, launcher metadata, categories, and launch arguments</caption>
+      <image type="source" width="1280" height="1404">https://raw.githubusercontent.com/gabors0/instally/main/docs/screenshots/customize.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Installed confirmation with one-click app launch and folder reveal</caption>
+      <image type="source" width="1280" height="848">https://raw.githubusercontent.com/gabors0/instally/main/docs/screenshots/installed.png</image>
+    </screenshot>
+  </screenshots>
+
   <url type="homepage">https://github.com/gabors0/instally</url>
   <url type="bugtracker">https://github.com/gabors0/instally/issues</url>
   <url type="vcs-browser">https://github.com/gabors0/instally</url>
