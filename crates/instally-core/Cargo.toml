@@ -1,0 +1,15 @@
+[package]
+name = "instally-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core static inspection and installation library for Linux AppImage files"
+
+[dependencies]
+backhand = "0.25"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+toml = "1"
+
+[dev-dependencies]
+tempfile = "3"
