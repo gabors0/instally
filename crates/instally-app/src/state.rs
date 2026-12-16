@@ -1,0 +1,564 @@
+use std::path::{Path, PathBuf};
+
+use instally_core::{
+    AppImageInfo, ConflictPolicy, DesktopEntryOptions, ExtractedIcon, IconFormat, InstallRequest,
+    InstallResult, InstallyConfig, check_target_conflict, collapse_tilde, desktop_filename,
+    expand_tilde, host_xdg_data_home, inspect_appimage, install_appimage, launch_installed_app,
+    load_config, render_desktop_entry, save_config,
+};
+use rune::{Live, Pixels, TextEdit, Tx};
+
+use crate::assets::{SAMPLE_OBSIDIAN_SVG, decode_extracted_icon};
+
+pub const STANDARD_CATEGORIES: [&str; 8] = [
+    "Utility",
+    "Development",
+    "Graphics",
+    "AudioVideo",
+    "Office",
+    "Network",
+    "Game",
+    "System",
+];
+
+pub const FOLDER_PRESETS: [&str; 2] = ["~/Applications", "~/.local/bin"];
+
+pub const WINDOW_WIDTH: f32 = 640.0;
+pub const WINDOW_HEIGHT_COMPACT: f32 = 424.0;
+pub const WINDOW_HEIGHT_EXPANDED: f32 = 702.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DragState {
+    Idle,
+    Dragging { over_folder: bool },
+}
+
+impl DragState {
+    pub fn is_dragging(self) -> bool {
+        matches!(self, Self::Dragging { .. })
+    }
+
+    pub fn is_over_folder(self) -> bool {
+        matches!(self, Self::Dragging { over_folder: true })
+    }
+}
+
+pub struct LoadedApp {
+    pub info: AppImageInfo,
+    pub icon_pixels: Option<Pixels>,
+    pub desktop: DesktopEntryOptions,
+    pub name_edit: TextEdit,
+    pub comment_edit: TextEdit,
+    pub custom_categories_edit: TextEdit,
+    pub extra_args_edit: TextEdit,
+}
+
+impl LoadedApp {
+    pub fn from_info(info: AppImageInfo, default_categories: &[String]) -> Self {
+        let icon_pixels = info.icon.as_ref().and_then(decode_extracted_icon);
+        let desktop = info.default_desktop_options(default_categories);
+        let custom_cats: Vec<String> = desktop
+            .categories
+            .iter()
+            .filter(|c| !STANDARD_CATEGORIES.iter().any(|std| std.eq_ignore_ascii_case(c)))
+            .cloned()
+            .collect();
+        let name_edit = TextEdit::new(desktop.name.clone());
+        let comment_edit = TextEdit::new(desktop.comment.clone());
+        let custom_categories_edit = TextEdit::new(custom_cats.join(", "));
+        let extra_args_edit = TextEdit::new(desktop.extra_args.clone());
+
+        Self {
+            info,
+            icon_pixels,
+            desktop,
+            name_edit,
+            comment_edit,
+            custom_categories_edit,
+            extra_args_edit,
+        }
+    }
+
+    pub fn effective_desktop_options(&self, enabled: bool) -> DesktopEntryOptions {
+        let mut categories = Vec::new();
+        for std_cat in STANDARD_CATEGORIES {
+            if self
+                .desktop
+                .categories
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case(std_cat))
+            {
+                categories.push(std_cat.to_string());
+            }
+        }
+        for raw in self
+            .custom_categories_edit
+            .text
+            .split([',', ';'])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if !categories.iter().any(|c| c.eq_ignore_ascii_case(raw)) {
+                categories.push(raw.to_string());
+            }
+        }
+
+        let name = self.name_edit.text.trim();
+        let resolved_name = if name.is_empty() {
+            self.info.name.clone()
+        } else {
+            name.to_string()
+        };
+
+        DesktopEntryOptions {
+            enabled,
+            name: resolved_name,
+            comment: self.comment_edit.text.trim().to_string(),
+            categories,
+            terminal: self.desktop.terminal,
+            startup_wm_class: self.desktop.startup_wm_class.clone(),
+            mime_types: self.desktop.mime_types.clone(),
+            extra_args: self.extra_args_edit.text.trim().to_string(),
+            slug_override: self.desktop.slug_override.clone(),
+        }
+    }
+
+    pub fn display_name(&self) -> &str {
+        let trimmed = self.name_edit.text.trim();
+        if trimmed.is_empty() {
+            &self.info.name
+        } else {
+            trimmed
+        }
+    }
+}
+
+pub struct InstalledView {
+    pub app_name: String,
+    pub icon_pixels: Option<Pixels>,
+    pub result: InstallResult,
+}
+
+pub enum Stage {
+    Empty,
+    Loaded(Box<LoadedApp>),
+    Installed(Box<InstalledView>),
+}
+
+pub struct AppState {
+    pub dark: bool,
+    pub config: InstallyConfig,
+    pub stage: Stage,
+    pub target_dir: PathBuf,
+    pub target_dir_edit: TextEdit,
+    pub editing_target_dir: bool,
+    pub create_desktop_entry: bool,
+    pub move_file: bool,
+    pub conflict_policy: ConflictPolicy,
+    pub has_conflict: bool,
+    pub customize_open: bool,
+    pub show_raw_desktop: bool,
+    pub os_drop_hover: bool,
+    pub drag: DragState,
+    pub drag_offset: Live<[f32; 2]>,
+    pub drag_scale: Live<f32>,
+    pub folder_rect: Option<[f32; 4]>,
+    pub stage_rect: Option<[f32; 4]>,
+    pub icon_well_rect: Option<[f32; 4]>,
+    pub error_banner: Option<String>,
+    pub status_notice: Option<String>,
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        let config = load_config();
+        let target_dir = config.default_install_dir.clone();
+        let display_dir = collapse_tilde(&target_dir);
+        let create_desktop_entry = config.create_desktop_entry;
+        let move_file = config.move_file;
+
+        let mut state = Self {
+            dark: false,
+            config,
+            stage: Stage::Empty,
+            target_dir,
+            target_dir_edit: TextEdit::new(display_dir),
+            editing_target_dir: false,
+            create_desktop_entry,
+            move_file,
+            conflict_policy: ConflictPolicy::Overwrite,
+            has_conflict: false,
+            customize_open: false,
+            show_raw_desktop: false,
+            os_drop_hover: false,
+            drag: DragState::Idle,
+            drag_offset: Live::new([0.0, 0.0]),
+            drag_scale: Live::new(1.0),
+            folder_rect: None,
+            stage_rect: None,
+            icon_well_rect: None,
+            error_banner: None,
+            status_notice: None,
+        };
+
+        // Support launching directly with an AppImage path argument (`instally /path/to/App.AppImage`).
+        if let Some(arg) = rune::extra_args()
+            .iter()
+            .find(|a| !a.starts_with('-'))
+            .cloned()
+        {
+            state.load_appimage_path(PathBuf::from(arg));
+        }
+
+        state
+    }
+
+    pub fn load_appimage_path(&mut self, path: PathBuf) {
+        self.error_banner = None;
+        self.status_notice = None;
+        self.reset_drag();
+        match inspect_appimage(&path) {
+            Ok(info) => {
+                let loaded = LoadedApp::from_info(info, &self.config.default_categories);
+                self.stage = Stage::Loaded(Box::new(loaded));
+                self.refresh_conflict();
+            }
+            Err(err) => {
+                self.error_banner = Some(format!("Could not read AppImage: {err}"));
+            }
+        }
+    }
+
+    pub fn clear_loaded(&mut self, tx: &mut Tx) {
+        self.reset_drag();
+        self.stage = Stage::Empty;
+        self.has_conflict = false;
+        self.customize_open = false;
+        self.show_raw_desktop = false;
+        self.editing_target_dir = false;
+        self.error_banner = None;
+        self.status_notice = None;
+        self.sync_window_height(tx);
+    }
+
+    pub fn reset_drag(&mut self) {
+        self.drag = DragState::Idle;
+        self.drag_offset.set([0.0, 0.0]);
+        self.drag_scale.set(1.0);
+    }
+
+    pub fn set_target_dir_raw(&mut self, raw: &str) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let expanded = expand_tilde(trimmed);
+        self.target_dir = expanded;
+        self.target_dir_edit = TextEdit::new(collapse_tilde(&self.target_dir));
+        self.refresh_conflict();
+    }
+
+    pub fn commit_target_dir_edit(&mut self) {
+        let text = self.target_dir_edit.text.trim().to_string();
+        if !text.is_empty() {
+            self.set_target_dir_raw(&text);
+        } else {
+            self.target_dir_edit = TextEdit::new(collapse_tilde(&self.target_dir));
+        }
+        self.editing_target_dir = false;
+    }
+
+    pub fn target_dir_display(&self) -> String {
+        collapse_tilde(&self.target_dir)
+    }
+
+    pub fn is_custom_target_dir(&self) -> bool {
+        expand_tilde(&self.target_dir.to_string_lossy())
+            != expand_tilde(&self.config.default_install_dir.to_string_lossy())
+    }
+
+    pub fn save_target_as_default(&mut self) {
+        self.config.default_install_dir = self.target_dir.clone();
+        self.config.create_desktop_entry = self.create_desktop_entry;
+        self.config.move_file = self.move_file;
+        match save_config(&self.config) {
+            Ok(()) => {
+                self.status_notice = Some(format!(
+                    "Default folder saved as {}",
+                    self.target_dir_display()
+                ));
+                self.error_banner = None;
+            }
+            Err(err) => {
+                self.error_banner = Some(format!("Could not save settings: {err}"));
+            }
+        }
+    }
+
+    pub fn refresh_conflict(&mut self) {
+        self.has_conflict = match &self.stage {
+            Stage::Loaded(app) => check_target_conflict(
+                &self.target_dir,
+                &app.info.file_name,
+                &app.info.source_path,
+            ),
+            _ => false,
+        };
+    }
+
+    pub fn toggle_category(&mut self, category: &str) {
+        if let Stage::Loaded(app) = &mut self.stage {
+            if let Some(idx) = app
+                .desktop
+                .categories
+                .iter()
+                .position(|c| c.eq_ignore_ascii_case(category))
+            {
+                app.desktop.categories.remove(idx);
+            } else {
+                app.desktop.categories.push(category.to_string());
+            }
+        }
+    }
+
+    pub fn has_category(&self, category: &str) -> bool {
+        match &self.stage {
+            Stage::Loaded(app) => app
+                .desktop
+                .categories
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case(category)),
+            _ => false,
+        }
+    }
+
+    pub fn desktop_preview_path(&self) -> String {
+        let filename = match &self.stage {
+            Stage::Loaded(app) => {
+                let opts = app.effective_desktop_options(self.create_desktop_entry);
+                desktop_filename(&opts)
+            }
+            _ => "appimage.desktop".to_string(),
+        };
+        let path = host_xdg_data_home().join("applications").join(filename);
+        collapse_tilde(&path)
+    }
+
+    pub fn render_desktop_preview(&self) -> String {
+        match &self.stage {
+            Stage::Loaded(app) => {
+                let opts = app.effective_desktop_options(self.create_desktop_entry);
+                let exec_path = self.target_dir.join(&app.info.file_name);
+                let icon_name = app
+                    .info
+                    .icon
+                    .as_ref()
+                    .map(|_| instally_core::desktop_slug(&opts));
+                render_desktop_entry(&opts, &exec_path, icon_name.as_deref())
+            }
+            _ => String::new(),
+        }
+    }
+
+    pub fn toggle_customize(&mut self, tx: &mut Tx) {
+        self.customize_open = !self.customize_open;
+        if !self.customize_open {
+            self.show_raw_desktop = false;
+        }
+        self.sync_window_height(tx);
+    }
+
+    pub fn sync_window_height(&self, tx: &mut Tx) {
+        let height = if self.customize_open {
+            if self.show_raw_desktop {
+                WINDOW_HEIGHT_EXPANDED + 132.0
+            } else {
+                WINDOW_HEIGHT_EXPANDED
+            }
+        } else {
+            WINDOW_HEIGHT_COMPACT
+        };
+        tx.resize_window((WINDOW_WIDTH, height));
+    }
+
+    pub fn point_hits_folder(&self, point: [f32; 2]) -> bool {
+        let Some([x, y, w, h]) = self.folder_rect else {
+            return false;
+        };
+        let pad = 12.0;
+        point[0] >= x - pad
+            && point[0] <= x + w + pad
+            && point[1] >= y - pad
+            && point[1] <= y + h + pad
+    }
+
+    pub fn run_install(&mut self, tx: &mut Tx) {
+        if self.editing_target_dir {
+            self.commit_target_dir_edit();
+        }
+        let (req, app_name, icon_pixels) = match &self.stage {
+            Stage::Loaded(app) => {
+                let desktop = app.effective_desktop_options(self.create_desktop_entry);
+                let app_name = desktop.name.clone();
+                let req = InstallRequest {
+                    source_path: app.info.source_path.clone(),
+                    target_dir: self.target_dir.clone(),
+                    target_filename: Some(app.info.file_name.clone()),
+                    move_file: self.move_file,
+                    conflict_policy: self.conflict_policy,
+                    desktop,
+                    icon: app.info.icon.clone(),
+                    xdg_data_home_override: None,
+                };
+                (req, app_name, app.icon_pixels.clone())
+            }
+            _ => return,
+        };
+
+        self.reset_drag();
+        match install_appimage(&req) {
+            Ok(result) => {
+                self.error_banner = None;
+                self.status_notice = None;
+                self.customize_open = false;
+                self.show_raw_desktop = false;
+                self.stage = Stage::Installed(Box::new(InstalledView {
+                    app_name,
+                    icon_pixels,
+                    result,
+                }));
+                self.sync_window_height(tx);
+            }
+            Err(err) => {
+                self.error_banner = Some(format!("Installation failed: {err}"));
+            }
+        }
+    }
+
+    pub fn launch_installed(&mut self) {
+        let Stage::Installed(installed) = &self.stage else {
+            return;
+        };
+        match launch_installed_app(&installed.result.installed_path) {
+            Ok(()) => {
+                self.status_notice = Some(format!("Launched {}", installed.app_name));
+                self.error_banner = None;
+            }
+            Err(err) => {
+                self.error_banner = Some(format!("Could not launch {}: {err}", installed.app_name));
+            }
+        }
+    }
+
+    pub fn reveal_installed(&mut self, tx: &mut Tx) {
+        let Stage::Installed(installed) = &self.stage else {
+            return;
+        };
+        let path: &Path = &installed.result.installed_path;
+        match tx.reveal_path(path) {
+            Ok(()) => {
+                self.status_notice = Some(format!(
+                    "Revealed {} in file manager",
+                    collapse_tilde(path)
+                ));
+                self.error_banner = None;
+            }
+            Err(err) => {
+                self.error_banner = Some(format!("Could not open folder: {err}"));
+            }
+        }
+    }
+}
+
+/// Builds a rich, deterministic sample `AppImageInfo` (`Obsidian`, 112.4 MB) for `--scene` snapshots.
+pub fn sample_obsidian_info() -> AppImageInfo {
+    AppImageInfo {
+        source_path: PathBuf::from("/home/user/Downloads/Obsidian-1.7.7.AppImage"),
+        file_name: "Obsidian-1.7.7.AppImage".to_string(),
+        file_size: 117_860_000, // 112.4 MB
+        is_appimage_type2: true,
+        name: "Obsidian".to_string(),
+        comment: "Private, local-first knowledge base".to_string(),
+        generic_name: Some("Knowledge Base".to_string()),
+        categories: vec!["Office".to_string(), "Utility".to_string()],
+        terminal: false,
+        startup_wm_class: Some("obsidian".to_string()),
+        mime_types: vec!["x-scheme-handler/obsidian".to_string()],
+        icon: Some(ExtractedIcon {
+            bytes: SAMPLE_OBSIDIAN_SVG.to_vec(),
+            format: IconFormat::Svg,
+            source_name: "obsidian.svg".to_string(),
+        }),
+        extracted_from_squashfs: true,
+    }
+}
+
+pub fn scene_empty(s: &mut AppState) {
+    s.dark = false;
+    s.stage = Stage::Empty;
+    s.target_dir = expand_tilde("~/Applications");
+    s.target_dir_edit = TextEdit::new("~/Applications");
+    s.config.default_install_dir = s.target_dir.clone();
+    s.editing_target_dir = false;
+    s.customize_open = false;
+    s.show_raw_desktop = false;
+    s.os_drop_hover = false;
+    s.has_conflict = false;
+    s.error_banner = None;
+    s.status_notice = None;
+    s.reset_drag();
+}
+
+pub fn scene_loaded(s: &mut AppState) {
+    scene_empty(s);
+    let info = sample_obsidian_info();
+    s.stage = Stage::Loaded(Box::new(LoadedApp::from_info(
+        info,
+        &s.config.default_categories,
+    )));
+    s.create_desktop_entry = true;
+    s.move_file = true;
+}
+
+pub fn scene_dragging(s: &mut AppState) {
+    scene_loaded(s);
+    s.drag = DragState::Dragging { over_folder: true };
+    // Position the lifted app icon hovering cleanly over the glowing right destination folder
+    // so both the lifted app icon and the glowing Applications folder underneath read clearly.
+    s.drag_offset.set([316.0, -16.0]);
+    s.drag_scale.set(1.06);
+}
+
+pub fn scene_customize(s: &mut AppState) {
+    scene_loaded(s);
+    s.customize_open = true;
+    s.editing_target_dir = true;
+    s.show_raw_desktop = false;
+    if let Stage::Loaded(app) = &mut s.stage {
+        app.extra_args_edit = TextEdit::new("--ozone-platform=wayland");
+    }
+}
+
+pub fn scene_installed(s: &mut AppState) {
+    scene_empty(s);
+    let info = sample_obsidian_info();
+    let icon_pixels = info.icon.as_ref().and_then(decode_extracted_icon);
+    let installed_path = expand_tilde("~/Applications/Obsidian-1.7.7.AppImage");
+    let desktop_entry_path = Some(expand_tilde(
+        "~/.local/share/applications/obsidian.desktop",
+    ));
+    let icon_path = Some(expand_tilde(
+        "~/.local/share/icons/hicolor/scalable/apps/obsidian.svg",
+    ));
+    s.stage = Stage::Installed(Box::new(InstalledView {
+        app_name: "Obsidian".to_string(),
+        icon_pixels,
+        result: InstallResult {
+            installed_path,
+            desktop_entry_path,
+            icon_path,
+            moved: true,
+            warnings: Vec::new(),
+        },
+    }));
+}
