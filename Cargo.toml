@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/instally-core"]
+members = ["crates/instally-core", "crates/instally-app"]
 
 [workspace.package]
 edition = "2024"
