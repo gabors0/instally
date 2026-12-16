@@ -413,6 +413,21 @@ pub fn launch_installed_app(path: &Path) -> Result<(), InstallError> {
     Ok(())
 }
 
+/// Opens a web link in the user's default browser without blocking.
+///
+/// When running inside Flatpak, the host's `xdg-open` is used via `flatpak-spawn --host`.
+pub fn open_url(url: &str) -> io::Result<()> {
+    let mut child = build_host_command(is_flatpak(), "xdg-open")
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    // Reap the opener so it does not linger as a zombie while Instally stays open.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 /// Formats a byte count into a human-readable string (e.g. `"42.3 MB"`, `"812 KB"`).
 pub fn format_bytes(bytes: u64) -> String {
     const KB: f64 = 1024.0;

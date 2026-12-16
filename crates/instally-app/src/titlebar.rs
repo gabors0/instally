@@ -7,12 +7,13 @@ use std::sync::OnceLock;
 use instally_core::{host_xdg_data_home, is_flatpak};
 use rune::tok::motion;
 use rune::{
-    Color, Cursor, Cx, DecorationMode, El, ImageLimits, Pixels, SurfaceFit, SvgRasterOptions,
+    Color, Cursor, Cx, DecorationMode, El, Icon, ImageLimits, Pixels, SurfaceFit, SvgRasterOptions,
     TextStyle, Tx, el, icon, raster_rgba_contain, row, svg_rgba_with_options, text,
 };
 
 use crate::assets::{
-    LOGO_BADGE_ICON, WIN_CLOSE_ICON, WIN_MAXIMIZE_ICON, WIN_MINIMIZE_ICON, WIN_RESTORE_ICON,
+    GITHUB_ICON, KOFI_ICON, LOGO_BADGE_ICON, WIN_CLOSE_ICON, WIN_MAXIMIZE_ICON, WIN_MINIMIZE_ICON,
+    WIN_RESTORE_ICON,
 };
 use crate::state::AppState;
 use crate::theme::Palette;
@@ -25,6 +26,13 @@ const BUTTON_GAP: f32 = 4.0;
 const OS_ICON_SIZE: f32 = 15.0;
 const FALLBACK_ICON_SIZE: f32 = 14.0;
 const ICON_RASTER_PX: u32 = 48;
+
+/// Shared by both faces of the brand, so swapping them never moves its edge out from under the
+/// pointer and flickers.
+const BRAND_WIDTH: f32 = 104.0;
+
+const GITHUB_URL: &str = "https://github.com/gabors0/instally";
+const KOFI_URL: &str = "https://ko-fi.com/gabors0";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowButton {
@@ -94,6 +102,8 @@ pub fn unified_titlebar(s: &AppState, cx: &Cx<AppState>, p: Palette) -> El {
     let host_draws_controls = insets.leading > 0.0 || insets.trailing > 0.0;
     let show_controls = !server_decorated && !host_draws_controls;
 
+    let buttons_on_left = show_controls && layout.side == ButtonsSide::Left;
+
     let brand_text_color = if s.window_focused {
         p.text
     } else {
@@ -101,17 +111,42 @@ pub fn unified_titlebar(s: &AppState, cx: &Cx<AppState>, p: Palette) -> El {
     };
     let brand_opacity = if s.window_focused { 1.0 } else { 0.72 };
 
-    let brand = row()
+    let brand_face = if s.brand_hovered {
+        row()
+            .key("brand-links")
+            .items_center()
+            .gap(BUTTON_GAP)
+            .child(brand_link("link-github", "Instally on GitHub", &GITHUB_ICON, GITHUB_URL, p))
+            .child(brand_link("link-kofi", "Support on Ko-fi", &KOFI_ICON, KOFI_URL, p))
+            .child(
+                text(version_label(env!("CARGO_PKG_VERSION")))
+                    .key("brand-version")
+                    .font(TextStyle::new(11.5, 500.0).mono())
+                    .color(p.text_secondary),
+            )
+    } else {
+        row()
+            .key("brand-title")
+            .items_center()
+            .gap(7.0)
+            .opacity(brand_opacity)
+            .child(icon(&LOGO_BADGE_ICON, 18.0))
+            .child(
+                text("instally")
+                    .font(TextStyle::new(12.5, 600.0).mono())
+                    .color(brand_text_color),
+            )
+    };
+    let mut brand = row()
         .key("titlebar-brand")
+        .w(BRAND_WIDTH)
+        .h_full()
         .items_center()
-        .gap(7.0)
-        .opacity(brand_opacity)
-        .child(icon(&LOGO_BADGE_ICON, 18.0))
-        .child(
-            text("instally")
-                .font(TextStyle::new(12.5, 600.0).mono())
-                .color(brand_text_color),
-        );
+        .on_hover_change(|s: &mut AppState, over, _| s.brand_hovered = over)
+        .child(brand_face);
+    if buttons_on_left {
+        brand = brand.justify_end();
+    }
 
     let controls = if show_controls {
         let mut cluster = row()
@@ -147,7 +182,7 @@ pub fn unified_titlebar(s: &AppState, cx: &Cx<AppState>, p: Palette) -> El {
         None
     };
 
-    let buttons_on_left = controls.is_some() && layout.side == ButtonsSide::Left;
+    let buttons_on_left = buttons_on_left && controls.is_some();
     let pad_left = if buttons_on_left { 8.0_f32 } else { 14.0_f32 }.max(insets.leading);
     let pad_right = if buttons_on_left { 14.0_f32 } else { 8.0_f32 }.max(insets.trailing);
 
@@ -180,6 +215,36 @@ pub fn unified_titlebar(s: &AppState, cx: &Cx<AppState>, p: Palette) -> El {
         }
         bar
     }
+}
+
+/// `"1.0.0"` → `"v1.0"`, while patch releases keep their full number.
+pub fn version_label(version: &str) -> String {
+    format!("v{}", version.strip_suffix(".0").unwrap_or(version))
+}
+
+fn brand_link(
+    key: &'static str,
+    label: &'static str,
+    glyph: &'static Icon,
+    url: &'static str,
+    p: Palette,
+) -> El {
+    el()
+        .key(key)
+        .role("link")
+        .label(label)
+        .focusable(false)
+        .no_window_drag()
+        .cursor(Cursor::Pointer)
+        .size(BUTTON_SIZE, BUTTON_SIZE)
+        .radius(BUTTON_SIZE * 0.5)
+        .center()
+        .fill(Color::TRANSPARENT)
+        .hover(p.control_hover)
+        .press(p.control_press)
+        .motion(motion::SNAPPY)
+        .on_press(move |s: &mut AppState, _: &mut Tx| s.open_link(url))
+        .child(icon(glyph, 15.0).color(p.text).a11y_hidden())
 }
 
 fn window_control_button(

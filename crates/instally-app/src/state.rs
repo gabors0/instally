@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use instally_core::{
     AppImageInfo, ConflictPolicy, DesktopEntryOptions, ExtractedIcon, IconFormat, InstallRequest,
     InstallResult, InstallyConfig, check_target_conflict, collapse_tilde, desktop_filename,
-    expand_tilde, host_xdg_data_home, inspect_appimage, install_appimage, launch_installed_app,
+    expand_tilde, host_xdg_data_home, inspect_appimage, install_appimage, launch_installed_app, open_url,
     load_config, render_desktop_entry, save_config,
 };
 use rune::{Live, Pixels, TextEdit, Tx};
@@ -168,6 +168,8 @@ pub struct AppState {
     pub primary_btn_hovered: bool,
     pub window_focused: bool,
     pub hovered_titlebar_btn: Option<WindowButton>,
+    /// Pointer is over the title bar logo/title, which swaps it for project links.
+    pub brand_hovered: bool,
     pub titlebar_layout_override: Option<ButtonLayout>,
     pub install_burst_pending: bool,
     pub install_burst_snapshot: bool,
@@ -208,6 +210,7 @@ impl AppState {
             primary_btn_hovered: false,
             window_focused: true,
             hovered_titlebar_btn: None,
+            brand_hovered: false,
             titlebar_layout_override: None,
             install_burst_pending: false,
             install_burst_snapshot: false,
@@ -475,6 +478,12 @@ impl AppState {
         }
     }
 
+    pub fn open_link(&mut self, url: &str) {
+        if let Err(err) = open_url(url) {
+            self.error_banner = Some(format!("Could not open {url}: {err}"));
+        }
+    }
+
     pub fn reveal_installed(&mut self, tx: &mut Tx) {
         let Stage::Installed(installed) = &self.stage else {
             return;
@@ -532,6 +541,7 @@ pub fn scene_empty(s: &mut AppState) {
     s.primary_btn_hovered = false;
     s.window_focused = true;
     s.hovered_titlebar_btn = None;
+    s.brand_hovered = false;
     s.install_burst_pending = false;
     s.install_burst_snapshot = false;
     s.error_banner = None;

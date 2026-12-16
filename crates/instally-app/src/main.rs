@@ -47,6 +47,7 @@ fn main() {
             s.window_focused = focused;
             if !focused {
                 s.hovered_titlebar_btn = None;
+                s.brand_hovered = false;
             }
         })
         .on_open_files(|s, files, _| {
@@ -271,5 +272,51 @@ mod tests {
         rt.frame(3.0 / 60.0);
         assert!(rt.find("titlebar-brand").is_some());
         assert!(rt.find("btn-window-close").is_none());
+    }
+
+    #[test]
+    fn hovering_titlebar_brand_swaps_it_for_links_and_version() {
+        use crate::titlebar::{ButtonLayout, ButtonsSide, WindowButton};
+
+        for side in [ButtonsSide::Right, ButtonsSide::Left] {
+            let mut rt = runtime_for_scene(scene_empty, (WINDOW_WIDTH, WINDOW_HEIGHT_COMPACT));
+            rt.update(|s, tx| {
+                s.titlebar_layout_override = Some(ButtonLayout {
+                    side,
+                    buttons: vec![WindowButton::Close],
+                });
+                tx.instant();
+            });
+            rt.frame(1.0 / 60.0);
+            assert!(rt.find("brand-title").is_some());
+            assert!(rt.find("link-github").is_none());
+
+            let (x, y) = rt.find("titlebar-brand").expect("titlebar brand");
+            rt.pointer_move(x, y);
+            rt.frame(2.0 / 60.0);
+            assert!(rt.find("brand-title").is_none());
+            assert!(rt.find("brand-version").is_some());
+
+            // Reaching either link must not swap the title back underneath the pointer.
+            for key in ["link-github", "link-kofi"] {
+                let (lx, ly) = rt.find(key).expect(key);
+                rt.pointer_move(lx, ly);
+                rt.frame(3.0 / 60.0);
+                assert!(rt.find(key).is_some(), "{key} must survive being hovered");
+            }
+
+            rt.pointer_move(WINDOW_WIDTH / 2.0, WINDOW_HEIGHT_COMPACT / 2.0);
+            rt.frame(4.0 / 60.0);
+            assert!(rt.find("brand-title").is_some());
+            assert!(rt.find("link-github").is_none());
+        }
+    }
+
+    #[test]
+    fn version_label_drops_only_a_zero_patch() {
+        use crate::titlebar::version_label;
+        assert_eq!(version_label("1.0.0"), "v1.0");
+        assert_eq!(version_label("1.0.1"), "v1.0.1");
+        assert_eq!(version_label("1.10.0"), "v1.10");
     }
 }
