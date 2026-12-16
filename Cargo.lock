@@ -338,6 +338,7 @@ version = "0.1.0"
 dependencies = [
  "instally-core",
  "rune",
+ "rune-fx",
 ]
 
 [[package]]
@@ -837,6 +838,17 @@ dependencies = [
  "rune-text",
  "serde_json",
  "zeroize",
+]
+
+[[package]]
+name = "rune-fx"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=e4bddebf32c5f3d5cc8e9be4dae9fdf0aa5ae734#e4bddebf32c5f3d5cc8e9be4dae9fdf0aa5ae734"
+dependencies = [
+ "bytemuck",
+ "rune-gpu",
+ "rune-motion",
+ "rune-staging",
 ]
 
 [[package]]

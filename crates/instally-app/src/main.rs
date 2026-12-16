@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod assets;
+mod fx;
 mod state;
 mod theme;
 mod view;
@@ -9,6 +10,7 @@ mod view_installed;
 
 use rune::{App, AppSpec, ColorScheme};
 
+use crate::fx::InstallyFx;
 use crate::state::{
     AppState, WINDOW_HEIGHT_COMPACT, WINDOW_WIDTH, scene_customize, scene_dragging, scene_empty,
     scene_installed, scene_loaded, scene_loaded_dark,
@@ -37,6 +39,7 @@ fn main() {
     App::new(spec)
         .app_id("io.github.gabors0.Instally")
         .color_scheme(ColorScheme::System)
+        .compositor(InstallyFx::default())
         .on_open_files(|s, files, _| {
             if let Some(first) = files.first() {
                 s.load_appimage_path(first.clone());
@@ -127,6 +130,18 @@ mod tests {
         assert!(!rt.state.drag.is_dragging());
         assert!(matches!(rt.state.stage, crate::state::Stage::Loaded(_)));
         assert_eq!(rt.state.drag_offset.get(), [0.0, 0.0]);
+        assert_eq!(rt.state.drag_rotation.get(), 0.0);
+    }
+
+    #[test]
+    fn move_copy_segmented_control_toggles_state() {
+        let mut rt = runtime_for_scene(scene_loaded, (WINDOW_WIDTH, WINDOW_HEIGHT_COMPACT));
+        assert!(rt.state.move_file);
+        let (cx, cy) = rt.find("mode-copy").expect("Copy segment button");
+        rt.pointer_down(cx, cy);
+        rt.pointer_up(cx, cy);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.move_file);
     }
 
     #[test]
