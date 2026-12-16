@@ -11,16 +11,17 @@ use rune::{App, AppSpec, ColorScheme};
 
 use crate::state::{
     AppState, WINDOW_HEIGHT_COMPACT, WINDOW_WIDTH, scene_customize, scene_dragging, scene_empty,
-    scene_installed, scene_loaded,
+    scene_installed, scene_loaded, scene_loaded_dark,
 };
 use crate::view::view;
 
 fn main() {
     let spec = AppSpec::<AppState> {
-        min_size: Some((580.0, 420.0)),
+        min_size: Some((540.0, 340.0)),
         scenes: &[
             ("empty", scene_empty),
             ("loaded", scene_loaded),
+            ("loaded-dark", scene_loaded_dark),
             ("dragging", scene_dragging),
             ("customize", scene_customize),
             ("installed", scene_installed),
@@ -35,7 +36,7 @@ fn main() {
 
     App::new(spec)
         .app_id("io.github.gabors0.Instally")
-        .color_scheme(ColorScheme::Light)
+        .color_scheme(ColorScheme::System)
         .on_open_files(|s, files, _| {
             if let Some(first) = files.first() {
                 s.load_appimage_path(first.clone());
@@ -129,14 +130,25 @@ mod tests {
     }
 
     #[test]
-    fn theme_toggle_flips_between_light_and_dark() {
-        let mut rt = runtime_for_scene(scene_empty, (WINDOW_WIDTH, WINDOW_HEIGHT_COMPACT));
-        assert!(!rt.state.dark);
-        let (x, y) = rt.find("btn-toggle-theme").expect("theme toggle button");
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(1.0 / 60.0);
-        assert!(rt.state.dark);
+    fn follows_system_theme_without_manual_toggle() {
+        let rt_dark = {
+            let mut s = AppState::new();
+            scene_empty(&mut s);
+            let mut rt = Runtime::new(s, view, (WINDOW_WIDTH, WINDOW_HEIGHT_COMPACT), Env::new(true, 2.0));
+            rt.frame(0.0);
+            rt
+        };
+        let tree_dark = rt_dark.accessibility_tree();
+        assert!(
+            !tree_dark
+                .nodes
+                .iter()
+                .any(|(_, n)| n.author_id() == Some("btn-toggle-theme")),
+            "Manual theme toggle must not exist"
+        );
+
+        let rt_light = runtime_for_scene(scene_empty, (WINDOW_WIDTH, WINDOW_HEIGHT_COMPACT));
+        assert!(rt_light.find("btn-toggle-theme").is_none());
     }
 
     #[test]

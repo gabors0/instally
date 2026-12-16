@@ -1,68 +1,86 @@
 use instally_core::{ExtractedIcon, IconFormat};
 use rune::{Icon, ImageLimits, Pixels, SvgRasterOptions, raster_rgba_contain, svg_rgba_with_options};
 
-/// Instally brand logo badge: `#6f55a5` squircle with crisp white symmetric circular-top arc arrow.
+/// Instally brand logo badge: `#6f55a5` plate with crisp white symmetric circular-top arc arrow.
 pub static LOGO_BADGE_ICON: Icon = Icon::svg(
     "instally-logo",
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect x="6" y="6" width="116" height="116" rx="28" fill="#6f55a5"/>
-  <g fill="none" stroke="#ffffff" stroke-width="7.8" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="6" y="6" width="116" height="116" rx="22" fill="#6f55a5"/>
+  <g fill="none" stroke="#ffffff" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round">
     <path d="M 28.5 74.5 A 50.0 50.0 0 0 1 95.5 74.5"/>
     <path d="M 92.2 53.6 L 95.5 74.5 L 74.6 77.2"/>
   </g>
 </svg>"##,
 );
 
-/// Center DMG stage curved arrow: sleek symmetric top-of-a-circle arc in `currentColor`.
+/// Center DMG stage curved arrow: clean symmetric circular-top arc in `currentColor`.
 pub static CURVED_ARROW_ICON: Icon = Icon::svg(
     "instally-stage-arrow",
-    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 80">
-  <g fill="none" stroke="currentColor" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M 24.0 53.0 A 58.0 58.0 0 0 1 98.0 53.0"/>
-    <path d="M 93.2 35.0 L 98.0 53.0 L 79.8 56.0"/>
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 72">
+  <g fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 22.0 49.0 A 58.0 58.0 0 0 1 100.0 49.0"/>
+    <path d="M 95.5 31.5 L 100.0 49.0 L 82.0 51.8"/>
   </g>
 </svg>"#,
 );
 
-/// Stylized modern Applications folder icon harmonized with `#6f55a5` purple-lavender.
+/// Industrial matte steel-graphite Applications folder (light mode).
 pub static FOLDER_ICON: Icon = Icon::svg(
-    "instally-folder",
+    "instally-folder-industrial-light",
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <path d="M 16 34 C 16 26.5 22 21 29.5 21 L 51 21 C 55.5 21 59.5 23.2 62 27 L 67 34 L 98.5 34 C 106 34 112 40 112 47.5 L 112 96 C 112 103.5 106 109.5 98.5 109.5 L 29.5 109.5 C 22 109.5 16 103.5 16 96 Z" fill="#5b438e"/>
-  <rect x="16" y="42" width="96" height="67.5" rx="13" fill="#7c63b3"/>
-  <rect x="18" y="44" width="92" height="10" rx="5" fill="#9a83cc" opacity="0.45"/>
-  <g fill="#f3effc" opacity="0.92">
-    <rect x="44" y="61" width="15" height="15" rx="4"/>
-    <rect x="65" y="61" width="15" height="15" rx="4"/>
-    <rect x="44" y="81" width="15" height="15" rx="4"/>
-    <rect x="65" y="81" width="15" height="15" rx="4"/>
+  <path d="M 14 34 C 14 29 18 25 23 25 L 49 25 C 52.5 25 55.6 26.8 57.6 29.6 L 62 36 L 105 36 C 110 36 114 40 114 45 L 114 98 C 114 103 110 107 105 107 L 23 107 C 18 107 14 103 14 98 Z" fill="#4f525c"/>
+  <rect x="14" y="42" width="100" height="65" rx="7" fill="#6d717d"/>
+  <rect x="15" y="43" width="98" height="2" rx="1" fill="#8b909d" opacity="0.75"/>
+  <rect x="14.75" y="42.75" width="98.5" height="63.5" rx="6.5" fill="none" stroke="#3c3f48" stroke-width="1.5" opacity="0.45"/>
+  <g fill="#454852" opacity="0.88">
+    <rect x="46" y="61" width="15" height="15" rx="2.5"/>
+    <rect x="67" y="61" width="15" height="15" rx="2.5"/>
+    <rect x="46" y="81" width="15" height="15" rx="2.5"/>
+    <rect x="67" y="81" width="15" height="15" rx="2.5"/>
   </g>
 </svg>"##,
 );
 
-/// Highlighted Applications folder icon while hovering a dragged AppImage over it.
+/// Industrial matte graphite-slate Applications folder (dark mode).
+pub static FOLDER_DARK_ICON: Icon = Icon::svg(
+    "instally-folder-industrial-dark",
+    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <path d="M 14 34 C 14 29 18 25 23 25 L 49 25 C 52.5 25 55.6 26.8 57.6 29.6 L 62 36 L 105 36 C 110 36 114 40 114 45 L 114 98 C 114 103 110 107 105 107 L 23 107 C 18 107 14 103 14 98 Z" fill="#3a3d46"/>
+  <rect x="14" y="42" width="100" height="65" rx="7" fill="#525663"/>
+  <rect x="15" y="43" width="98" height="2" rx="1" fill="#777c8c" opacity="0.6"/>
+  <rect x="14.75" y="42.75" width="98.5" height="63.5" rx="6.5" fill="none" stroke="#898e9e" stroke-width="1.2" opacity="0.22"/>
+  <g fill="#2d3038" opacity="0.92">
+    <rect x="46" y="61" width="15" height="15" rx="2.5"/>
+    <rect x="67" y="61" width="15" height="15" rx="2.5"/>
+    <rect x="46" y="81" width="15" height="15" rx="2.5"/>
+    <rect x="67" y="81" width="15" height="15" rx="2.5"/>
+  </g>
+</svg>"##,
+);
+
+/// Active drag-over Applications folder: tilted open front plate with crisp `#6f55a5` highlight.
 pub static FOLDER_ACTIVE_ICON: Icon = Icon::svg(
-    "instally-folder-active",
+    "instally-folder-industrial-active",
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <path d="M 16 32 C 16 24.5 22 19 29.5 19 L 51 19 C 55.5 19 59.5 21.2 62 25 L 67 32 L 98.5 32 C 106 32 112 38 112 45.5 L 112 96 C 112 103.5 106 109.5 98.5 109.5 L 29.5 109.5 C 22 109.5 16 103.5 16 96 Z" fill="#523b84"/>
-  <path d="M 14 48 C 14 41.5 19.2 36.5 25.5 36.5 L 102.5 36.5 C 108.8 36.5 114 41.5 114 48 L 111 97 C 110.5 104 105 109.5 98 109.5 L 30 109.5 C 23 109.5 17.5 104 17 97 Z" fill="#8b71c4"/>
-  <rect x="20" y="40" width="88" height="8" rx="4" fill="#d8ccfa" opacity="0.55"/>
-  <g fill="#ffffff" opacity="0.96">
-    <rect x="44" y="59" width="15" height="15" rx="4"/>
-    <rect x="65" y="59" width="15" height="15" rx="4"/>
-    <rect x="44" y="79" width="15" height="15" rx="4"/>
-    <rect x="65" y="79" width="15" height="15" rx="4"/>
+  <path d="M 14 32 C 14 27 18 23 23 23 L 49 23 C 52.5 23 55.6 24.8 57.6 27.6 L 62 34 L 105 34 C 110 34 114 38 114 43 L 114 98 C 114 103 110 107 105 107 L 23 107 C 18 107 14 103 14 98 Z" fill="#4f3b7a"/>
+  <path d="M 11 47 C 11 42.5 14.5 39 19 39 L 109 39 C 113.5 39 117 42.5 117 47 L 113.5 100 C 113.1 104 109.7 107 105.7 107 L 22.3 107 C 18.3 107 14.9 104 14.5 100 Z" fill="#6f55a5"/>
+  <rect x="16" y="40.5" width="96" height="2" rx="1" fill="#a890dc" opacity="0.72"/>
+  <g fill="#f4f2fa" opacity="0.94">
+    <rect x="46" y="59" width="15" height="15" rx="2.5"/>
+    <rect x="67" y="59" width="15" height="15" rx="2.5"/>
+    <rect x="46" y="79" width="15" height="15" rx="2.5"/>
+    <rect x="67" y="79" width="15" height="15" rx="2.5"/>
   </g>
 </svg>"##,
 );
 
-/// Crisp fallback AppImage package icon when an AppImage has no embedded icon.
+/// Crisp neutral fallback AppImage icon when an AppImage has no embedded icon.
 pub static FALLBACK_APP_ICON: Icon = Icon::svg(
     "instally-fallback-app",
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect x="10" y="10" width="108" height="108" rx="24" fill="#ece6fa"/>
-  <rect x="10" y="10" width="108" height="108" rx="24" fill="none" stroke="#6f55a5" stroke-width="3" opacity="0.35"/>
-  <g fill="none" stroke="#6f55a5" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="4" y="4" width="120" height="120" rx="22" fill="#dcdce1"/>
+  <rect x="4" y="4" width="120" height="120" rx="22" fill="none" stroke="#9e9ea8" stroke-width="2.5"/>
+  <g fill="none" stroke="#3c3c44" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M 64 28 L 96 46 L 96 82 L 64 100 L 32 82 L 32 46 Z"/>
     <path d="M 32 46 L 64 64 L 96 46"/>
     <path d="M 64 64 L 64 100"/>
@@ -70,14 +88,13 @@ pub static FALLBACK_APP_ICON: Icon = Icon::svg(
 </svg>"##,
 );
 
-/// Empty drop-zone icon (monochrome `currentColor`).
-pub static DROP_BOX_ICON: Icon = Icon::svg(
-    "instally-drop-box",
-    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
-  <g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M 24 8 L 38 16 L 38 32 L 24 40 L 10 32 L 10 16 Z"/>
-    <path d="M 10 16 L 24 24 L 38 16"/>
-    <path d="M 24 24 L 24 40"/>
+/// Minimal crisp crosshair / plus reticle mark for empty drop state (`currentColor`).
+pub static PLUS_RETICLE_ICON: Icon = Icon::svg(
+    "instally-plus-reticle",
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square">
+    <path d="M 16 7 L 16 25"/>
+    <path d="M 7 16 L 25 16"/>
   </g>
 </svg>"#,
 );
@@ -89,23 +106,6 @@ pub static CHECK_ICON: Icon = Icon::svg(
 </svg>"#,
 );
 
-pub static SUN_ICON: Icon = Icon::svg(
-    "instally-sun",
-    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-  <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="12" cy="12" r="4"/>
-    <path d="M 12 2.5 L 12 5 M 12 19 L 12 21.5 M 4.9 4.9 L 6.7 6.7 M 17.3 17.3 L 19.1 19.1 M 2.5 12 L 5 12 M 19 12 L 21.5 12 M 4.9 19.1 L 6.7 17.3 M 17.3 6.7 L 19.1 4.9"/>
-  </g>
-</svg>"#,
-);
-
-pub static MOON_ICON: Icon = Icon::svg(
-    "instally-moon",
-    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-  <path d="M 20 14.5 A 8.5 8.5 0 1 1 9.5 4 A 6.8 6.8 0 0 0 20 14.5 Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>"#,
-);
-
 pub static CLOSE_ICON: Icon = Icon::svg(
     "instally-close",
     r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
@@ -113,17 +113,17 @@ pub static CLOSE_ICON: Icon = Icon::svg(
 </svg>"#,
 );
 
+pub static CHEVRON_RIGHT_ICON: Icon = Icon::svg(
+    "instally-chevron-right",
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M 9.5 6.5 L 15 12 L 9.5 17.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>"#,
+);
+
 pub static CHEVRON_DOWN_ICON: Icon = Icon::svg(
     "instally-chevron-down",
     r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
   <path d="M 6.5 9.5 L 12 15 L 17.5 9.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>"#,
-);
-
-pub static CHEVRON_UP_ICON: Icon = Icon::svg(
-    "instally-chevron-up",
-    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-  <path d="M 6.5 14.5 L 12 9 L 17.5 14.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>"#,
 );
 
@@ -153,8 +153,9 @@ pub static WARNING_ICON: Icon = Icon::svg(
 );
 
 /// Embedded Obsidian-inspired faceted crystal SVG used in deterministic `--scene` demos.
-pub const SAMPLE_OBSIDIAN_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect x="8" y="8" width="112" height="112" rx="26" fill="#23193b"/>
+/// Tight `viewBox="8 8 112 112"` so the squircle hugs its drop shadow cleanly with zero margin gap.
+pub const SAMPLE_OBSIDIAN_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 8 112 112">
+  <rect x="8" y="8" width="112" height="112" rx="24" fill="#23193b"/>
   <polygon points="66,18 98,42 90,94 60,110 32,86 38,44" fill="#6f55a5"/>
   <polygon points="66,18 98,42 74,64 46,48" fill="#a88beb"/>
   <polygon points="98,42 90,94 74,64" fill="#8265c2"/>

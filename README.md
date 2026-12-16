@@ -32,7 +32,7 @@
 - **Customizable `.desktop` entry** — Edit the launcher name, comment, categories, extra launch arguments, and terminal toggle, or inspect the generated `.desktop` file before installing.
 - **Safe static AppImage inspection** — Reads Type 2 SquashFS metadata, `.desktop` files, and icons directly in pure Rust (`backhand`) without ever executing untrusted binaries during inspection.
 - **Flatpak host integration** — Detects when running inside a Flatpak sandbox and installs `.desktop` launchers and icons straight to the host's `~/.local/share` while launching installed apps on the host.
-- **Light & Dark modes** — Instant theme switching in the window header.
+- **System Light & Dark themes** — Automatically follows your desktop appearance (dark by default).
 - **Native Rust UI** — Built with Rust (Edition 2024) and [`anomalyco/rune`](https://github.com/anomalyco/rune).
 
 ## Install (Flatpak — Primary)
@@ -124,7 +124,7 @@ cargo build -p instally-app
 # Render headless screenshots
 ./target/debug/instally --scene loaded --snap /tmp/loaded.png
 ./target/debug/instally --scene dragging --snap /tmp/dragging.png
-./target/debug/instally --scene customize --size 640x702 --snap /tmp/customize.png
+./target/debug/instally --scene customize --size 580x568 --snap /tmp/customize.png
 ./target/debug/instally --scene installed --snap /tmp/installed.png
 
 # Export the accessibility tree JSON for a scene

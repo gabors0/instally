@@ -23,9 +23,9 @@ pub const STANDARD_CATEGORIES: [&str; 8] = [
 
 pub const FOLDER_PRESETS: [&str; 2] = ["~/Applications", "~/.local/bin"];
 
-pub const WINDOW_WIDTH: f32 = 640.0;
-pub const WINDOW_HEIGHT_COMPACT: f32 = 424.0;
-pub const WINDOW_HEIGHT_EXPANDED: f32 = 702.0;
+pub const WINDOW_WIDTH: f32 = 580.0;
+pub const WINDOW_HEIGHT_COMPACT: f32 = 360.0;
+pub const WINDOW_HEIGHT_EXPANDED: f32 = 568.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DragState {
@@ -146,7 +146,7 @@ pub enum Stage {
 }
 
 pub struct AppState {
-    pub dark: bool,
+    pub theme_override: Option<bool>,
     pub config: InstallyConfig,
     pub stage: Stage,
     pub target_dir: PathBuf,
@@ -178,7 +178,7 @@ impl AppState {
         let move_file = config.move_file;
 
         let mut state = Self {
-            dark: false,
+            theme_override: None,
             config,
             stage: Stage::Empty,
             target_dir,
@@ -494,7 +494,7 @@ pub fn sample_obsidian_info() -> AppImageInfo {
 }
 
 pub fn scene_empty(s: &mut AppState) {
-    s.dark = false;
+    s.theme_override = None;
     s.stage = Stage::Empty;
     s.target_dir = expand_tilde("~/Applications");
     s.target_dir_edit = TextEdit::new("~/Applications");
@@ -520,13 +520,18 @@ pub fn scene_loaded(s: &mut AppState) {
     s.move_file = true;
 }
 
+pub fn scene_loaded_dark(s: &mut AppState) {
+    scene_loaded(s);
+    s.theme_override = Some(true);
+}
+
 pub fn scene_dragging(s: &mut AppState) {
     scene_loaded(s);
     s.drag = DragState::Dragging { over_folder: true };
-    // Position the lifted app icon hovering cleanly over the glowing right destination folder
-    // so both the lifted app icon and the glowing Applications folder underneath read clearly.
-    s.drag_offset.set([316.0, -16.0]);
-    s.drag_scale.set(1.06);
+    // Position the lifted app icon hovering cleanly over the highlighted right destination folder
+    // so both the lifted app icon and the open industrial Applications folder underneath read clearly.
+    s.drag_offset.set([264.0, -22.0]);
+    s.drag_scale.set(1.07);
 }
 
 pub fn scene_customize(s: &mut AppState) {

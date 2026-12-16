@@ -1,24 +1,24 @@
 use instally_core::{ConflictPolicy, format_bytes, is_likely_appimage};
 use rune::tok::motion;
 use rune::{
-    Color, ColorScheme, Cursor, Cx, Drag, El, FileDialogOptions, Phase, ScrollSpec, Shadow,
-    SurfaceFit, TextStyle, Tx, col, el, icon, row, text, text_input,
+    Color, Cursor, Cx, Drag, El, FileDialogOptions, Phase, ScrollSpec, Shadow, SurfaceFit,
+    TextStyle, Tx, col, el, icon, row, text, text_input,
 };
 
 use crate::assets::{
-    CLOSE_ICON, CURVED_ARROW_ICON, DROP_BOX_ICON, FALLBACK_APP_ICON, FOLDER_ACTIVE_ICON,
-    FOLDER_ICON, LOGO_BADGE_ICON, MOON_ICON, SUN_ICON, WARNING_ICON,
+    CLOSE_ICON, CURVED_ARROW_ICON, FALLBACK_APP_ICON, FOLDER_ACTIVE_ICON, FOLDER_DARK_ICON,
+    FOLDER_ICON, FOLDER_SMALL_ICON, LOGO_BADGE_ICON, PLUS_RETICLE_ICON, WARNING_ICON,
 };
 use crate::state::{AppState, DragState, FOLDER_PRESETS, LoadedApp, Stage};
 use crate::theme::{Palette, palette};
-use crate::view_customize::{control_strip, customize_drawer};
+use crate::view_customize::{bottom_utility_bar, customize_drawer};
 use crate::view_installed::installed_view;
 
-const STAGE_INNER_W: f32 = 564.0;
-const CARD_W: f32 = 216.0;
-const ARROW_COL_W: f32 = 132.0;
-const ICON_SIZE: f32 = 76.0;
-const WELL_SIZE: f32 = 88.0;
+const STAGE_INNER_W: f32 = 500.0;
+const COL_W: f32 = 190.0;
+const ARROW_COL_W: f32 = 120.0;
+const SLOT_TOP_H: f32 = 96.0;
+const ICON_SIZE: f32 = 88.0;
 
 fn open_appimage_picker(tx: &mut Tx) {
     let opts = FileDialogOptions::new()
@@ -53,70 +53,27 @@ fn open_folder_picker(s: &AppState, tx: &mut Tx) {
     });
 }
 
-fn header_bar(s: &AppState, p: Palette) -> El {
-    let theme_icon = if s.dark { &SUN_ICON } else { &MOON_ICON };
-    let theme_label = if s.dark {
-        "Switch to light mode"
-    } else {
-        "Switch to dark mode"
-    };
-
-    let theme_btn = row()
-        .key("btn-toggle-theme")
-        .role("button")
-        .label(theme_label)
-        .focusable(true)
-        .cursor(Cursor::Pointer)
-        .items_center()
-        .gap(5.0)
-        .px(10.0)
-        .py(5.0)
-        .radius(999.0)
-        .fill(p.surface)
-        .border(1.0, p.border)
-        .hover(p.control_hover)
-        .press(p.control_press)
-        .on_press(|s: &mut AppState, tx: &mut Tx| {
-            s.dark = !s.dark;
-            tx.set_color_scheme(if s.dark {
-                ColorScheme::Dark
-            } else {
-                ColorScheme::Light
-            });
-        })
-        .child(icon(theme_icon, 13.0).color(p.accent))
-        .child(
-            text(if s.dark { "Light" } else { "Dark" })
-                .font(TextStyle::new(11.5, 550.0))
-                .color(p.text_secondary),
-        );
-
+fn header_strip(p: Palette) -> El {
     row()
         .key("header-bar")
         .w_full()
+        .h(36.0)
+        .px(14.0)
+        .fill(p.canvas)
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.hairline)
         .items_center()
         .justify_between()
         .child(
             row()
                 .items_center()
-                .gap(9.0)
-                .child(icon(&LOGO_BADGE_ICON, 28.0))
+                .gap(7.0)
+                .child(icon(&LOGO_BADGE_ICON, 18.0))
                 .child(
-                    col()
-                        .gap(1.0)
-                        .child(
-                            text("Instally")
-                                .font(TextStyle::new(15.0, 680.0))
-                                .color(p.text),
-                        )
-                        .child(
-                            text("AppImage Installer")
-                                .font(TextStyle::new(10.5, 500.0))
-                                .color(p.text_muted),
-                        ),
+                    text("instally")
+                        .font(TextStyle::new(12.5, 600.0).mono())
+                        .color(p.text),
                 ),
         )
-        .child(theme_btn)
 }
 
 fn banners(s: &AppState, p: Palette) -> Option<El> {
@@ -126,17 +83,16 @@ fn banners(s: &AppState, p: Palette) -> Option<El> {
                 .key("error-banner")
                 .role("alert")
                 .w_full()
-                .px(12.0)
-                .py(8.0)
+                .px(14.0)
+                .py(7.0)
                 .gap(8.0)
-                .radius(10.0)
-                .fill(p.error_soft)
-                .border(1.0, p.error_border)
+                .fill(p.error_bg)
+                .border_sides([0.0, 0.0, 1.0, 0.0], p.error_border)
                 .items_center()
-                .child(icon(&WARNING_ICON, 15.0).color(p.error))
+                .child(icon(&WARNING_ICON, 13.0).color(p.error))
                 .child(
                     text(err.clone())
-                        .font(TextStyle::new(12.0, 500.0))
+                        .font(TextStyle::new(11.5, 500.0))
                         .color(p.error_text)
                         .wrap()
                         .grow(1.0)
@@ -149,12 +105,12 @@ fn banners(s: &AppState, p: Palette) -> Option<El> {
                         .label("Dismiss error")
                         .focusable(true)
                         .cursor(Cursor::Pointer)
-                        .size(22.0, 22.0)
-                        .radius(6.0)
+                        .size(20.0, 20.0)
+                        .radius(4.0)
                         .center()
                         .hover(p.control_hover)
                         .on_press(|s: &mut AppState| s.error_banner = None)
-                        .child(icon(&CLOSE_ICON, 12.0).color(p.error_text)),
+                        .child(icon(&CLOSE_ICON, 11.0).color(p.error_text)),
                 ),
         );
     }
@@ -165,16 +121,15 @@ fn banners(s: &AppState, p: Palette) -> Option<El> {
                 .key("status-banner")
                 .role("status")
                 .w_full()
-                .px(12.0)
-                .py(7.0)
+                .px(14.0)
+                .py(6.0)
                 .gap(8.0)
-                .radius(10.0)
-                .fill(p.accent_soft)
-                .border(1.0, p.accent_border)
+                .fill(p.accent_tint)
+                .border_sides([0.0, 0.0, 1.0, 0.0], p.accent_border)
                 .items_center()
                 .child(
                     text(note.clone())
-                        .font(TextStyle::new(12.0, 550.0))
+                        .font(TextStyle::new(11.5, 500.0).mono())
                         .color(p.accent_text)
                         .grow(1.0)
                         .min_w(0.0),
@@ -187,7 +142,7 @@ fn banners(s: &AppState, p: Palette) -> Option<El> {
                         .focusable(true)
                         .cursor(Cursor::Pointer)
                         .size(20.0, 20.0)
-                        .radius(6.0)
+                        .radius(4.0)
                         .center()
                         .hover(p.control_hover)
                         .on_press(|s: &mut AppState| s.status_notice = None)
@@ -199,105 +154,93 @@ fn banners(s: &AppState, p: Palette) -> Option<El> {
     None
 }
 
-fn empty_source_card(s: &AppState, p: Palette) -> El {
+fn empty_source_slot(s: &AppState, p: Palette) -> El {
     let highlight = s.os_drop_hover;
+
+    let reticle = el()
+        .key("empty-drop-reticle")
+        .role("button")
+        .label("Drop or choose an AppImage")
+        .cursor(Cursor::Pointer)
+        .size(ICON_SIZE, ICON_SIZE)
+        .radius(10.0)
+        .fill(if highlight {
+            p.accent_tint
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(
+            1.5,
+            if highlight { p.accent } else { p.border_strong },
+        )
+        .border_dash(5.0, 4.0)
+        .hover(p.control_hover)
+        .center()
+        .motion(motion::SNAPPY)
+        .on_press(|_: &mut AppState, tx: &mut Tx| open_appimage_picker(tx))
+        .child(icon(&PLUS_RETICLE_ICON, 24.0).color(if highlight {
+            p.accent
+        } else {
+            p.text_muted
+        }));
+
     let browse_btn = el()
         .key("btn-browse-appimage")
         .role("button")
         .label("Browse for an AppImage file")
         .focusable(true)
         .cursor(Cursor::Pointer)
-        .px(14.0)
-        .py(6.0)
-        .radius(8.0)
-        .continuous_corners()
-        .fill(p.accent)
-        .hover(p.accent_hover)
-        .press(p.accent_press)
-        .press_scale(0.97)
+        .px(8.0)
+        .py(2.5)
+        .radius(4.0)
+        .fill(Color::TRANSPARENT)
+        .border(1.0, p.border)
+        .hover(p.control_hover)
+        .press(p.control_press)
         .on_press(|_: &mut AppState, tx: &mut Tx| open_appimage_picker(tx))
         .child(
             text("Browse…")
-                .font(TextStyle::new(12.0, 600.0))
-                .color(Color::WHITE),
+                .font(TextStyle::new(11.0, 500.0).mono())
+                .color(p.text_secondary),
         );
 
     col()
-        .key("empty-drop-card")
-        .w(CARD_W)
-        .h(206.0)
-        .padding(16.0)
+        .key("empty-drop-slot")
+        .w(COL_W)
+        .items_center()
         .gap(10.0)
-        .radius(16.0)
-        .continuous_corners()
-        .fill(if highlight {
-            p.accent_soft
-        } else {
-            p.card_muted
-        })
-        .border(if highlight { 2.0 } else { 1.5 }, if highlight {
-            p.accent
-        } else {
-            p.accent_border
-        })
-        .border_dash(6.0, 5.0)
-        .center()
-        .motion(motion::SNAPPY)
-        .child(
-            el()
-                .size(54.0, 54.0)
-                .radius(14.0)
-                .continuous_corners()
-                .fill(if highlight {
-                    p.accent.alpha(0.18)
-                } else {
-                    p.surface
-                })
-                .border(1.0, p.border_subtle)
-                .center()
-                .child(icon(&DROP_BOX_ICON, 28.0).color(p.accent)),
-        )
+        .child(el().size(ICON_SIZE, SLOT_TOP_H).center().child(reticle))
         .child(
             col()
                 .items_center()
-                .gap(2.0)
+                .gap(5.0)
                 .child(
                     text(if highlight {
-                        "Drop to load AppImage"
+                        "Release to load"
                     } else {
-                        "Drop an AppImage here"
+                        "Drop .AppImage"
                     })
-                    .font(TextStyle::new(13.0, 600.0))
+                    .font(TextStyle::new(13.5, 600.0))
                     .color(if highlight { p.accent_text } else { p.text }),
                 )
-                .child(
-                    text(".AppImage file")
-                        .font(TextStyle::new(11.0, 450.0))
-                        .color(p.text_muted),
-                ),
+                .child(browse_btn),
         )
-        .child(browse_btn)
 }
 
-fn loaded_source_card(s: &AppState, app: &LoadedApp, p: Palette) -> El {
+fn loaded_source_slot(s: &AppState, app: &LoadedApp, p: Palette) -> El {
     let dragging = s.drag.is_dragging();
 
-    // Well placeholder: empty while resting (floating draggable icon sits right on top),
-    // shows a crisp dashed outline silhouette while the icon is lifted mid-drag!
+    // Exact 88x88 origin well: invisible at rest (the draggable icon floats directly here),
+    // turns into a stark dashed 1.5px ghost reticle while lifted mid-drag.
     let icon_well = el()
         .key("app-icon-well")
-        .size(WELL_SIZE, WELL_SIZE)
-        .radius(20.0)
-        .continuous_corners()
-        .fill(if dragging {
-            p.accent_soft.alpha(0.6)
-        } else {
-            Color::TRANSPARENT
-        })
+        .size(ICON_SIZE, ICON_SIZE)
+        .radius(10.0)
+        .fill(Color::TRANSPARENT)
         .border(
             if dragging { 1.5 } else { 0.0 },
             if dragging {
-                p.accent_border
+                p.border_strong
             } else {
                 Color::TRANSPARENT
             },
@@ -305,128 +248,131 @@ fn loaded_source_card(s: &AppState, app: &LoadedApp, p: Palette) -> El {
         .border_dash(5.0, 4.0)
         .on_layout(|s: &mut AppState, rect| s.icon_well_rect = Some(rect));
 
-    let size_pill = el()
-        .key("app-size-pill")
-        .px(8.0)
-        .py(2.5)
-        .radius(999.0)
-        .fill(p.pill_bg)
-        .child(
-            text(format_bytes(app.info.file_size))
-                .font(TextStyle::new(10.5, 600.0))
-                .color(p.pill_text),
-        );
-
-    let change_btn = el()
+    let swap_link = el()
         .key("btn-change-app")
         .role("button")
         .label("Choose a different AppImage")
         .focusable(true)
         .cursor(Cursor::Pointer)
-        .px(8.0)
-        .py(3.0)
-        .radius(6.0)
-        .fill(p.control_bg)
-        .border(1.0, p.control_border)
+        .px(3.0)
+        .py(1.0)
+        .radius(3.0)
         .hover(p.control_hover)
-        .press(p.control_press)
         .on_press(|_: &mut AppState, tx: &mut Tx| open_appimage_picker(tx))
         .child(
-            text("Change")
-                .font(TextStyle::new(11.0, 550.0))
+            text("swap")
+                .font(TextStyle::new(10.5, 500.0).mono())
                 .color(p.text_secondary),
         );
 
-    let clear_btn = el()
+    let clear_link = el()
         .key("btn-clear-app")
         .role("button")
         .label("Remove selected AppImage")
         .focusable(true)
         .cursor(Cursor::Pointer)
-        .size(22.0, 22.0)
-        .radius(6.0)
-        .center()
-        .fill(p.control_bg)
-        .border(1.0, p.control_border)
+        .px(3.0)
+        .py(1.0)
+        .radius(3.0)
         .hover(p.control_hover)
-        .press(p.control_press)
         .on_press(|s: &mut AppState, tx: &mut Tx| s.clear_loaded(tx))
-        .child(icon(&CLOSE_ICON, 11.0).color(p.text_secondary));
-
-    col()
-        .key("loaded-source-card")
-        .w(CARD_W)
-        .h(206.0)
-        .px(14.0)
-        .py(14.0)
-        .gap(8.0)
-        .radius(16.0)
-        .continuous_corners()
-        .fill(p.card)
-        .border(1.0, p.border)
-        .shadow(2.0, 10.0, p.shadow_card)
-        .items_center()
-        .justify_center()
-        .child(icon_well)
         .child(
-            text(app.display_name().to_string())
-                .key("loaded-app-name")
-                .font(TextStyle::new(15.0, 650.0))
-                .color(p.text)
-                .truncate()
-                .max_w(188.0),
+            text("clear")
+                .font(TextStyle::new(10.5, 500.0).mono())
+                .color(p.text_secondary),
+        );
+
+    let meta_subline = row()
+        .key("app-meta-subline")
+        .items_center()
+        .gap(4.0)
+        .child(
+            text(format_bytes(app.info.file_size))
+                .font(TextStyle::new(10.5, 450.0).mono())
+                .color(p.text_muted),
         )
         .child(
-            row()
+            text("·")
+                .font(TextStyle::new(10.5, 450.0).mono())
+                .color(p.text_muted),
+        )
+        .child(swap_link)
+        .child(
+            text("·")
+                .font(TextStyle::new(10.5, 450.0).mono())
+                .color(p.text_muted),
+        )
+        .child(clear_link);
+
+    col()
+        .key("loaded-source-slot")
+        .w(COL_W)
+        .items_center()
+        .gap(10.0)
+        .child(el().size(ICON_SIZE, SLOT_TOP_H).center().child(icon_well))
+        .child(
+            col()
                 .items_center()
-                .gap(6.0)
-                .child(size_pill)
-                .child(change_btn)
-                .child(clear_btn),
+                .gap(3.0)
+                .child(
+                    text(app.display_name().to_string())
+                        .key("loaded-app-name")
+                        .font(TextStyle::new(14.5, 650.0))
+                        .color(p.text)
+                        .truncate()
+                        .max_w(182.0),
+                )
+                .child(meta_subline),
         )
 }
 
 fn draggable_app_icon(s: &AppState, app: &LoadedApp, p: Palette) -> El {
     let dragging = s.drag.is_dragging();
-    let over_folder = s.drag.is_over_folder();
 
     // Compute exact local position inside `stage-inner` so frame 0 (including headless scenes)
-    // lands dead-center inside the Left card's `app-icon-well`.
+    // lands dead-center over the left slot's `app-icon-well`.
     let (base_x, base_y) = match (s.stage_rect, s.icon_well_rect) {
         (Some(sr), Some(wr)) => (wr[0] - sr[0], wr[1] - sr[1]),
-        // Deterministic fallback matching CARD_W=216, WELL_SIZE=88, h=206 centered layout.
-        _ => ((CARD_W - WELL_SIZE) * 0.5, 25.0),
+        _ => (
+            (COL_W - ICON_SIZE) * 0.5,
+            (SLOT_TOP_H - ICON_SIZE) * 0.5,
+        ),
     };
 
     let artwork = match &app.icon_pixels {
         Some(px) => el()
             .size(ICON_SIZE, ICON_SIZE)
-            .radius(18.0)
+            .radius(19.0)
             .continuous_corners()
             .pixels_fit(px, SurfaceFit::Fit)
             .box_shadow(Shadow {
                 x: 0.0,
                 y: if dragging { 12.0 } else { 3.0 },
-                blur: if dragging { 24.0 } else { 10.0 },
+                blur: if dragging { 22.0 } else { 9.0 },
                 spread: 0.0,
                 color: if dragging {
                     p.shadow_lift
                 } else {
-                    p.shadow_card
+                    p.shadow_icon
+                },
+                inset: false,
+            }),
+        None => el()
+            .size(ICON_SIZE, ICON_SIZE)
+            .radius(16.0)
+            .box_shadow(Shadow {
+                x: 0.0,
+                y: if dragging { 12.0 } else { 3.0 },
+                blur: if dragging { 22.0 } else { 9.0 },
+                spread: 0.0,
+                color: if dragging {
+                    p.shadow_lift
+                } else {
+                    p.shadow_icon
                 },
                 inset: false,
             })
-            .border(
-                if dragging { 1.5 } else { 0.0 },
-                if over_folder {
-                    p.accent.alpha(0.55)
-                } else if dragging {
-                    p.accent_border
-                } else {
-                    Color::TRANSPARENT
-                },
-            ),
-        None => icon(&FALLBACK_APP_ICON, ICON_SIZE),
+            .child(icon(&FALLBACK_APP_ICON, ICON_SIZE)),
     };
 
     let offset_binding = if dragging {
@@ -443,9 +389,7 @@ fn draggable_app_icon(s: &AppState, app: &LoadedApp, p: Palette) -> El {
             app.display_name()
         ))
         .absolute(base_x, base_y)
-        .size(WELL_SIZE, WELL_SIZE)
-        .radius(20.0)
-        .continuous_corners()
+        .size(ICON_SIZE, ICON_SIZE)
         .center()
         .cursor(if dragging {
             Cursor::Grabbing
@@ -458,7 +402,7 @@ fn draggable_app_icon(s: &AppState, app: &LoadedApp, p: Palette) -> El {
             Phase::Down => {
                 s.drag = DragState::Dragging { over_folder: false };
                 s.drag_offset.set([0.0, 0.0]);
-                s.drag_scale.set(1.06);
+                s.drag_scale.set(1.07);
             }
             Phase::Move => {
                 s.drag_offset.set([d.dx, d.dy]);
@@ -471,8 +415,8 @@ fn draggable_app_icon(s: &AppState, app: &LoadedApp, p: Palette) -> El {
                 }
             }
             Phase::Up => {
-                let drop_on_folder =
-                    !d.cancelled() && (s.drag.is_over_folder() || s.point_hits_folder(d.window_point()));
+                let drop_on_folder = !d.cancelled()
+                    && (s.drag.is_over_folder() || s.point_hits_folder(d.window_point()));
                 if drop_on_folder {
                     s.run_install(tx);
                 } else {
@@ -494,96 +438,100 @@ fn center_arrow(s: &AppState, p: Palette) -> El {
     let over_folder = s.drag.is_over_folder();
     let arrow_color = if active { p.arrow_active } else { p.arrow_idle };
 
-    col()
+    let mut arrow_col = col()
         .key("center-arrow-column")
         .w(ARROW_COL_W)
-        .h(206.0)
-        .center()
-        .gap(6.0)
+        .items_center()
+        .gap(8.0)
         .child(
             el()
                 .key("curved-arrow-wrap")
-                .size(96.0, 68.0)
+                .size(84.0, SLOT_TOP_H)
                 .center()
                 .scale(if over_folder {
-                    1.10
+                    1.09
                 } else if active {
                     1.05
                 } else {
                     1.0
                 })
                 .motion(motion::SNAPPY)
-                .child(icon(&CURVED_ARROW_ICON, 88.0).color(arrow_color)),
-        )
-        .child(
-            el()
-                .h(16.0)
-                .center()
-                .child(
-                    text(if over_folder {
-                        "Drop to install"
-                    } else if active {
-                        "Keep dragging →"
-                    } else {
-                        ""
-                    })
-                    .font(TextStyle::new(11.0, 600.0))
-                    .color(p.accent),
-                ),
-        )
+                .child(icon(&CURVED_ARROW_ICON, 72.0).color(arrow_color)),
+        );
+
+    if active {
+        arrow_col = arrow_col.child(
+            text("DROP TO INSTALL")
+                .key("arrow-drag-cue")
+                .font(TextStyle::new(9.5, 650.0).mono())
+                .color(p.arrow_active),
+        );
+    }
+
+    arrow_col
 }
 
-fn destination_folder_card(s: &AppState, p: Palette) -> El {
+fn destination_folder_slot(s: &AppState, dark: bool, p: Palette) -> El {
     let over_folder = s.drag.is_over_folder();
     let folder_art = if over_folder {
         &FOLDER_ACTIVE_ICON
+    } else if dark {
+        &FOLDER_DARK_ICON
     } else {
         &FOLDER_ICON
     };
 
-    let (folder_wrap_sz, folder_icon_sz) = if s.editing_target_dir && !over_folder {
-        (58.0, 54.0)
-    } else {
-        (84.0, 78.0)
-    };
-
-    let folder_icon = el()
+    let folder_reticle = el()
         .key("folder-icon-wrap")
-        .size(folder_wrap_sz, folder_wrap_sz)
-        .center()
+        .size(104.0, SLOT_TOP_H)
+        .radius(10.0)
+        .fill(if over_folder {
+            p.accent_tint
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(
+            if over_folder { 1.5 } else { 0.0 },
+            if over_folder {
+                p.accent
+            } else {
+                Color::TRANSPARENT
+            },
+        )
         .scale(if over_folder { 1.07 } else { 1.0 })
         .motion(motion::SNAPPY)
-        .child(icon(folder_art, folder_icon_sz));
+        .center()
+        .child(icon(folder_art, 84.0));
 
-    let target_caption = if over_folder {
+    let caption = if over_folder {
         el()
             .key("folder-release-caption")
-            .px(10.0)
-            .py(4.0)
-            .radius(999.0)
+            .px(8.0)
+            .py(3.5)
+            .radius(4.0)
             .fill(p.accent)
             .child(
-                text("Release to install")
-                    .font(TextStyle::new(12.0, 650.0))
+                text("RELEASE TO INSTALL")
+                    .font(TextStyle::new(9.5, 650.0).mono())
                     .color(Color::WHITE),
             )
     } else if s.editing_target_dir {
-        let input = text_input(&s.target_dir_edit, TextStyle::new(11.5, 500.0).mono())
+        let input = text_input(&s.target_dir_edit, TextStyle::new(11.0, 500.0).mono())
             .key("input-target-dir")
             .label("Destination folder path")
             .single_line()
-            .placeholder("~/Applications", p.input_placeholder)
+            .placeholder("~/Applications", p.placeholder)
             .color(p.text)
-            .w(184.0)
-            .px(8.0)
-            .py(4.5)
-            .radius(7.0)
+            .w(182.0)
+            .px(7.0)
+            .py(4.0)
+            .radius(5.0)
             .fill(p.input_bg)
             .border(1.0, p.accent_border)
             .on_edit(|s: &mut AppState| &mut s.target_dir_edit)
             .on_submit(|s: &mut AppState, _| s.commit_target_dir_edit());
 
-        let mut presets = row().key("folder-presets").gap(4.0).items_center();
+        let mut presets = row().key("folder-presets").gap(5.0).items_center();
         for preset in FOLDER_PRESETS {
             let active = s.target_dir_display() == preset;
             presets = presets.child(
@@ -593,23 +541,23 @@ fn destination_folder_card(s: &AppState, p: Palette) -> El {
                     .label(format!("Use {preset} folder"))
                     .focusable(true)
                     .cursor(Cursor::Pointer)
-                    .px(7.0)
-                    .py(2.5)
-                    .radius(999.0)
-                    .fill(if active { p.accent_soft } else { p.control_bg })
+                    .px(5.0)
+                    .py(2.0)
+                    .radius(4.0)
+                    .fill(if active {
+                        p.accent_tint
+                    } else {
+                        Color::TRANSPARENT
+                    })
                     .border(
                         1.0,
-                        if active {
-                            p.accent_border
-                        } else {
-                            p.control_border
-                        },
+                        if active { p.accent_border } else { p.border },
                     )
                     .hover(p.control_hover)
                     .on_press(move |s: &mut AppState| s.set_target_dir_raw(preset))
                     .child(
                         text(preset)
-                            .font(TextStyle::new(10.0, 550.0).mono())
+                            .font(TextStyle::new(9.5, 550.0).mono())
                             .color(if active {
                                 p.accent_text
                             } else {
@@ -619,102 +567,25 @@ fn destination_folder_card(s: &AppState, p: Palette) -> El {
             );
         }
 
-        let done_btn = el()
-            .key("btn-done-folder")
-            .role("button")
-            .label("Apply folder path")
-            .focusable(true)
-            .cursor(Cursor::Pointer)
-            .px(8.0)
-            .py(2.5)
-            .radius(6.0)
-            .fill(p.accent)
-            .hover(p.accent_hover)
-            .on_press(|s: &mut AppState| s.commit_target_dir_edit())
-            .child(
-                text("Done")
-                    .font(TextStyle::new(10.5, 600.0))
-                    .color(Color::WHITE),
-            );
+        let mut actions = row().gap(8.0).items_center().child(
+            el()
+                .key("btn-choose-folder")
+                .role("button")
+                .label("Choose destination folder")
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .px(4.0)
+                .py(1.5)
+                .radius(3.0)
+                .hover(p.control_hover)
+                .on_press(|s: &mut AppState, tx: &mut Tx| open_folder_picker(s, tx))
+                .child(
+                    text("Browse")
+                        .font(TextStyle::new(10.0, 500.0).mono())
+                        .color(p.text_secondary),
+                ),
+        );
 
-        col()
-            .items_center()
-            .gap(5.0)
-            .child(input)
-            .child(presets)
-            .child(
-                row()
-                    .gap(5.0)
-                    .items_center()
-                    .child(
-                        el()
-                            .key("btn-choose-folder-inline")
-                            .role("button")
-                            .label("Choose destination folder")
-                            .focusable(true)
-                            .cursor(Cursor::Pointer)
-                            .px(8.0)
-                            .py(2.5)
-                            .radius(6.0)
-                            .fill(p.control_bg)
-                            .border(1.0, p.control_border)
-                            .hover(p.control_hover)
-                            .on_press(|s: &mut AppState, tx: &mut Tx| open_folder_picker(s, tx))
-                            .child(
-                                text("Choose…")
-                                    .font(TextStyle::new(10.5, 550.0))
-                                    .color(p.text_secondary),
-                            ),
-                    )
-                    .child(done_btn),
-            )
-    } else {
-        let path_badge = el()
-            .key("btn-edit-target-path")
-            .role("button")
-            .label("Edit destination folder path")
-            .focusable(true)
-            .cursor(Cursor::Pointer)
-            .px(9.0)
-            .py(4.0)
-            .radius(8.0)
-            .fill(p.card_muted)
-            .border(1.0, p.border_subtle)
-            .hover(p.control_hover)
-            .on_press(|s: &mut AppState| {
-                s.target_dir_edit = rune::TextEdit::new(s.target_dir_display());
-                s.editing_target_dir = true;
-            })
-            .child(
-                text(s.target_dir_display())
-                    .key("target-folder-path")
-                    .font(TextStyle::new(12.0, 600.0).mono())
-                    .color(p.text)
-                    .truncate()
-                    .max_w(176.0),
-            );
-
-        let choose_btn = el()
-            .key("btn-choose-folder")
-            .role("button")
-            .label("Choose destination folder")
-            .focusable(true)
-            .cursor(Cursor::Pointer)
-            .px(9.0)
-            .py(3.5)
-            .radius(7.0)
-            .fill(p.control_bg)
-            .border(1.0, p.control_border)
-            .hover(p.control_hover)
-            .press(p.control_press)
-            .on_press(|s: &mut AppState, tx: &mut Tx| open_folder_picker(s, tx))
-            .child(
-                text("Choose…")
-                    .font(TextStyle::new(11.0, 550.0))
-                    .color(p.text_secondary),
-            );
-
-        let mut actions = row().items_center().gap(6.0).child(choose_btn);
         if s.is_custom_target_dir() {
             actions = actions.child(
                 el()
@@ -723,113 +594,175 @@ fn destination_folder_card(s: &AppState, p: Palette) -> El {
                     .label("Set current folder as default")
                     .focusable(true)
                     .cursor(Cursor::Pointer)
-                    .px(8.0)
-                    .py(3.5)
-                    .radius(7.0)
-                    .fill(p.accent_soft)
-                    .border(1.0, p.accent_border)
+                    .px(4.0)
+                    .py(1.5)
+                    .radius(3.0)
                     .hover(p.control_hover)
                     .on_press(|s: &mut AppState| s.save_target_as_default())
                     .child(
                         text("Set default")
-                            .font(TextStyle::new(11.0, 600.0))
+                            .font(TextStyle::new(10.0, 550.0).mono())
                             .color(p.accent_text),
                     ),
             );
         }
 
+        actions = actions.child(
+            el()
+                .key("btn-done-folder")
+                .role("button")
+                .label("Apply folder path")
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .px(7.0)
+                .py(2.0)
+                .radius(4.0)
+                .fill(p.accent)
+                .hover(p.accent_hover)
+                .on_press(|s: &mut AppState| s.commit_target_dir_edit())
+                .child(
+                    text("Done")
+                        .font(TextStyle::new(10.0, 600.0).mono())
+                        .color(Color::WHITE),
+                ),
+        );
+
         col()
             .items_center()
-            .gap(6.0)
-            .child(path_badge)
+            .gap(5.0)
+            .child(input)
+            .child(presets)
             .child(actions)
-    };
-
-    let mut card = col()
-        .key("drop-folder-card")
-        .w(CARD_W)
-        .min_h(206.0)
-        .px(12.0)
-        .py(12.0)
-        .gap(6.0)
-        .radius(16.0)
-        .continuous_corners()
-        .fill(if over_folder { p.accent_soft } else { p.card })
-        .border(
-            if over_folder { 2.0 } else { 1.0 },
-            if over_folder { p.accent } else { p.border },
-        )
-        .scale(if over_folder { 1.04 } else { 1.0 })
-        .motion(motion::SNAPPY)
-        .box_shadow(Shadow {
-            x: 0.0,
-            y: if over_folder { 4.0 } else { 2.0 },
-            blur: if over_folder { 20.0 } else { 10.0 },
-            spread: if over_folder { 2.0 } else { 0.0 },
-            color: if over_folder {
-                p.shadow_glow
-            } else {
-                p.shadow_card
-            },
-            inset: false,
-        })
-        .items_center()
-        .justify_center()
-        .on_layout(|s: &mut AppState, rect| s.folder_rect = Some(rect))
-        .child(folder_icon)
-        .child(target_caption);
-
-    if s.has_conflict && !over_folder {
-        let overwrite = s.conflict_policy == ConflictPolicy::Overwrite;
-        let conflict_pill = row()
-            .key("conflict-pill")
+    } else {
+        let path_btn = el()
+            .key("btn-edit-target-path")
             .role("button")
-            .label("Toggle overwrite or keep both for existing file")
+            .label("Edit destination folder path")
             .focusable(true)
             .cursor(Cursor::Pointer)
-            .items_center()
-            .gap(5.0)
-            .px(8.0)
-            .py(3.0)
-            .radius(999.0)
-            .fill(p.warning_soft)
-            .border(1.0, p.warning_border)
+            .px(5.0)
+            .py(2.0)
+            .radius(4.0)
+            .hover(p.control_hover)
             .on_press(|s: &mut AppState| {
-                s.conflict_policy = match s.conflict_policy {
-                    ConflictPolicy::Overwrite => ConflictPolicy::KeepBoth,
-                    _ => ConflictPolicy::Overwrite,
-                };
+                s.target_dir_edit = rune::TextEdit::new(s.target_dir_display());
+                s.editing_target_dir = true;
             })
-            .child(icon(&WARNING_ICON, 11.0).color(p.warning))
             .child(
-                text(if overwrite {
-                    "Exists · Overwrite"
-                } else {
-                    "Exists · Keep both"
-                })
-                .font(TextStyle::new(10.5, 600.0))
-                .color(p.warning_text),
+                text(s.target_dir_display())
+                    .key("target-folder-path")
+                    .font(TextStyle::new(12.5, 600.0).mono())
+                    .color(p.text)
+                    .truncate()
+                    .max_w(156.0),
             );
-        card = card.child(conflict_pill);
-    }
 
-    card
+        let picker_btn = el()
+            .key("btn-choose-folder")
+            .role("button")
+            .label("Choose destination folder")
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .size(20.0, 20.0)
+            .radius(4.0)
+            .border(1.0, p.border)
+            .fill(Color::TRANSPARENT)
+            .hover(p.control_hover)
+            .press(p.control_press)
+            .center()
+            .on_press(|s: &mut AppState, tx: &mut Tx| open_folder_picker(s, tx))
+            .child(icon(&FOLDER_SMALL_ICON, 11.0).color(p.text_secondary));
+
+        let mut stack = col().items_center().gap(4.0).child(
+            row()
+                .items_center()
+                .gap(5.0)
+                .child(path_btn)
+                .child(picker_btn),
+        );
+
+        if s.is_custom_target_dir() {
+            stack = stack.child(
+                el()
+                    .key("btn-set-default-dir")
+                    .role("button")
+                    .label("Set current folder as default")
+                    .focusable(true)
+                    .cursor(Cursor::Pointer)
+                    .px(4.0)
+                    .py(1.0)
+                    .radius(3.0)
+                    .hover(p.control_hover)
+                    .on_press(|s: &mut AppState| s.save_target_as_default())
+                    .child(
+                        text("set default")
+                            .font(TextStyle::new(10.0, 500.0).mono())
+                            .color(p.accent_text),
+                    ),
+            );
+        }
+
+        if s.has_conflict {
+            let overwrite = s.conflict_policy == ConflictPolicy::Overwrite;
+            stack = stack.child(
+                row()
+                    .key("conflict-pill")
+                    .role("button")
+                    .label("Toggle overwrite or keep both for existing file")
+                    .focusable(true)
+                    .cursor(Cursor::Pointer)
+                    .items_center()
+                    .gap(4.0)
+                    .px(6.0)
+                    .py(2.0)
+                    .radius(4.0)
+                    .fill(p.warning_bg)
+                    .border(1.0, p.warning_border)
+                    .on_press(|s: &mut AppState| {
+                        s.conflict_policy = match s.conflict_policy {
+                            ConflictPolicy::Overwrite => ConflictPolicy::KeepBoth,
+                            _ => ConflictPolicy::Overwrite,
+                        };
+                    })
+                    .child(
+                        text(if overwrite {
+                            "EXISTS · OVERWRITE"
+                        } else {
+                            "EXISTS · KEEP BOTH"
+                        })
+                        .font(TextStyle::new(9.5, 650.0).mono())
+                        .color(p.warning_text),
+                    ),
+            );
+        }
+
+        stack
+    };
+
+    col()
+        .key("drop-folder-slot")
+        .w(COL_W)
+        .items_center()
+        .gap(10.0)
+        .on_layout(|s: &mut AppState, rect| s.folder_rect = Some(rect))
+        .child(folder_reticle)
+        .child(caption)
 }
 
-fn dmg_stage(s: &AppState, p: Palette) -> El {
-    let left_card = match &s.stage {
-        Stage::Loaded(app) => loaded_source_card(s, app, p),
-        _ => empty_source_card(s, p),
+fn dmg_stage(s: &AppState, dark: bool, p: Palette) -> El {
+    let left_slot = match &s.stage {
+        Stage::Loaded(app) => loaded_source_slot(s, app, p),
+        _ => empty_source_slot(s, p),
     };
 
     let columns = row()
         .key("stage-columns")
         .w(STAGE_INNER_W)
-        .items_center()
+        .items_start()
         .justify_between()
-        .child(left_card)
+        .child(left_slot)
         .child(center_arrow(s, p))
-        .child(destination_folder_card(s, p));
+        .child(destination_folder_slot(s, dark, p));
 
     let mut stage_inner = el()
         .key("stage-inner")
@@ -837,133 +770,32 @@ fn dmg_stage(s: &AppState, p: Palette) -> El {
         .on_layout(|s: &mut AppState, rect| s.stage_rect = Some(rect))
         .child(columns);
 
-    // Mount the draggable app icon at the end of `stage-inner` so it always paints cleanly
-    // above both the curved arrow and the destination folder while staying mounted for springs.
+    // Mount draggable app icon last so it paints cleanly over the arrow and destination folder
+    // while keeping continuous spring state mounted across drag transitions.
     if let Stage::Loaded(app) = &s.stage {
         stage_inner = stage_inner.child(draggable_app_icon(s, app, p));
     }
 
     el()
-        .key("dmg-stage-card")
+        .key("dmg-stage")
         .w_full()
-        .px(18.0)
-        .py(18.0)
-        .radius(18.0)
-        .continuous_corners()
-        .gradient(p.stage_top, p.stage_bottom)
-        .border(1.0, p.border)
-        .shadow(3.0, 14.0, p.shadow_card)
+        .grow(1.0)
+        .py(if s.customize_open { 16.0 } else { 24.0 })
         .center()
         .child(stage_inner)
 }
 
-fn footer_bar(s: &AppState, p: Palette) -> El {
-    let loaded = matches!(s.stage, Stage::Loaded(_));
-    let cue = if s.drag.is_over_folder() {
-        "Release mouse button to install"
-    } else if loaded {
-        "Drag the app onto the folder to install"
-    } else {
-        "Drop an .AppImage file anywhere in this window"
-    };
-
-    let mut install_btn = row()
-        .key("btn-install")
-        .role("button")
-        .label("Install AppImage")
-        .focusable(loaded)
-        .items_center()
-        .gap(5.0)
-        .px(16.0)
-        .py(8.0)
-        .radius(10.0)
-        .continuous_corners()
-        .fill(if loaded { p.accent } else { p.control_bg })
-        .border(
-            1.0,
-            if loaded {
-                p.accent
-            } else {
-                p.control_border
-            },
-        )
-        .child(
-            text("Install →")
-                .font(TextStyle::new(13.0, 600.0))
-                .color(if loaded { Color::WHITE } else { p.text_muted }),
-        );
-
-    if loaded {
-        install_btn = install_btn
-            .cursor(Cursor::Pointer)
-            .hover(p.accent_hover)
-            .press(p.accent_press)
-            .press_scale(0.97)
-            .shadow(2.0, 8.0, p.shadow_glow)
-            .on_press(|s: &mut AppState, tx: &mut Tx| s.run_install(tx));
-    }
-
-    row()
-        .key("footer-bar")
-        .w_full()
-        .items_center()
-        .justify_between()
-        .pt(2.0)
-        .child(
-            text(cue)
-                .key("footer-cue")
-                .font(TextStyle::new(12.0, 480.0))
-                .color(if s.drag.is_over_folder() {
-                    p.accent
-                } else {
-                    p.text_muted
-                }),
-        )
-        .child(install_btn)
-}
-
-pub fn view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
-    let p = palette(s.dark);
-
-    let mut body = col().key("main-body").w_full().gap(12.0);
-    if let Some(banner) = banners(s, p) {
-        body = body.child(banner);
-    }
-
-    match &s.stage {
-        Stage::Installed(installed) => {
-            body = body.child(installed_view(installed, p));
-        }
-        Stage::Empty => {
-            body = body.child(dmg_stage(s, p)).child(control_strip(s, p));
-        }
-        Stage::Loaded(app) => {
-            body = body.child(dmg_stage(s, p)).child(control_strip(s, p));
-            if s.customize_open {
-                body = body.child(customize_drawer(s, app, p));
-            }
-        }
-    }
-
-    let scroll_body = el()
-        .key("body-scroll")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec::default())
-        .child(body);
+pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
+    let dark = s.theme_override.unwrap_or_else(|| cx.system_dark());
+    let p = palette(dark);
 
     let mut root = col()
         .key("root")
         .w_full()
         .h_full()
-        .px(20.0)
-        .py(14.0)
-        .gap(12.0)
-        .fill(p.bg)
+        .fill(p.canvas)
         .border(
-            if s.os_drop_hover { 2.5 } else { 0.0 },
+            if s.os_drop_hover { 2.0 } else { 0.0 },
             if s.os_drop_hover {
                 p.accent
             } else {
@@ -989,11 +821,45 @@ pub fn view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
                 s.load_appimage_path(path.clone());
             }
         })
-        .child(header_bar(s, p))
-        .child(scroll_body);
+        .child(header_strip(p));
 
-    if !matches!(s.stage, Stage::Installed(_)) {
-        root = root.child(footer_bar(s, p));
+    if let Some(banner) = banners(s, p) {
+        root = root.child(banner);
+    }
+
+    match &s.stage {
+        Stage::Installed(installed) => {
+            root = root.child(installed_view(installed, p));
+        }
+        Stage::Empty => {
+            root = root
+                .child(dmg_stage(s, dark, p))
+                .child(bottom_utility_bar(s, p));
+        }
+        Stage::Loaded(app) => {
+            if s.customize_open {
+                let expanded_body = col()
+                    .key("expanded-body")
+                    .w_full()
+                    .child(dmg_stage(s, dark, p))
+                    .child(customize_drawer(s, app, p));
+
+                let scroll = el()
+                    .key("body-scroll")
+                    .w_full()
+                    .grow(1.0)
+                    .shrink()
+                    .min_h(0.0)
+                    .scroll(ScrollSpec::default())
+                    .child(expanded_body);
+
+                root = root.child(scroll).child(bottom_utility_bar(s, p));
+            } else {
+                root = root
+                    .child(dmg_stage(s, dark, p))
+                    .child(bottom_utility_bar(s, p));
+            }
+        }
     }
 
     root
