@@ -12,17 +12,19 @@
   Open any <code>.AppImage</code> from your file manager or drop it onto Instally, pick a destination folder, and drag the app icon into the folder to install it cleanly into your desktop.
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/demo.gif" alt="Instally demo: dropping an AppImage, choosing a destination folder, and installing it" width="736" />
+</p>
+
 ---
 
-## Screenshots
+## `.desktop` Entry Customization
 
-| Ready to Install | Drag to Folder |
-| :---: | :---: |
-| ![Instally loaded AppImage ready to drag](docs/screenshots/loaded.png) | ![Instally dragging AppImage onto Applications folder](docs/screenshots/dragging.png) |
+Expand the **Entry** drawer to customize the launcher name, comment, freedesktop categories, extra launch arguments, and terminal toggle—or preview the generated `.desktop` file before installing.
 
-| Customize Destination & Desktop Entry | Installed Confirmation |
-| :---: | :---: |
-| ![Instally customize panel](docs/screenshots/customize.png) | ![Instally installed confirmation](docs/screenshots/installed.png) |
+<p align="center">
+  <img src="docs/screenshots/desktop-entry.png" alt="Instally .desktop entry customization panel" width="607" />
+</p>
 
 ## Features
 
