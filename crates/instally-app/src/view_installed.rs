@@ -1,5 +1,5 @@
 use instally_core::collapse_tilde;
-use rune::{Color, Cursor, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Shadow, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
 
 use crate::assets::{
     CHECK_ICON, FALLBACK_APP_ICON, FOLDER_SMALL_ICON, LAUNCH_ICON, WARNING_ICON,
@@ -7,60 +7,68 @@ use crate::assets::{
 use crate::state::{AppState, InstalledView};
 use crate::theme::Palette;
 
+/// Stark industrial installed confirmation rendered directly on the open matte canvas.
 pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
     let icon_inner = match &installed.icon_pixels {
         Some(px) => el()
-            .size(72.0, 72.0)
-            .radius(16.0)
+            .size(76.0, 76.0)
+            .radius(17.0)
             .continuous_corners()
-            .pixels_fit(px, SurfaceFit::Fit),
-        None => icon(&FALLBACK_APP_ICON, 72.0),
+            .pixels_fit(px, SurfaceFit::Fit)
+            .box_shadow(Shadow {
+                x: 0.0,
+                y: 3.0,
+                blur: 9.0,
+                spread: 0.0,
+                color: p.shadow_icon,
+                inset: false,
+            }),
+        None => icon(&FALLBACK_APP_ICON, 76.0),
     };
 
-    let badge = el()
-        .absolute(52.0, 52.0)
-        .size(28.0, 28.0)
-        .radius(14.0)
+    let status_dot = el()
+        .absolute(56.0, 56.0)
+        .size(22.0, 22.0)
+        .radius(11.0)
         .fill(p.success)
-        .border(2.5, p.surface)
+        .border(2.5, p.canvas)
         .center()
-        .shadow(2.0, 6.0, p.shadow_card)
-        .child(icon(&CHECK_ICON, 15.0).color(Color::WHITE));
+        .child(icon(&CHECK_ICON, 12.0).color(Color::WHITE));
 
     let hero_icon = el()
         .key("installed-hero-icon")
         .size(80.0, 80.0)
         .center()
         .child(icon_inner)
-        .child(badge);
+        .child(status_dot);
 
     let appimage_path = collapse_tilde(&installed.result.installed_path);
-    let verb = if installed.result.moved {
-        "Moved to"
-    } else {
-        "Copied to"
-    };
 
-    let path_row = |label: &'static str, value: String, key: &'static str| {
+    let kv_row = |label: &'static str, value: String, key: &'static str, top_divider: bool| {
         row()
             .key(key)
             .w_full()
             .items_center()
-            .gap(10.0)
+            .gap(12.0)
             .px(12.0)
             .py(7.0)
-            .radius(8.0)
-            .fill(p.card_muted)
-            .border(1.0, p.border_subtle)
+            .border_sides(
+                if top_divider {
+                    [1.0, 0.0, 0.0, 0.0]
+                } else {
+                    [0.0, 0.0, 0.0, 0.0]
+                },
+                p.hairline,
+            )
             .child(
                 text(label)
-                    .font(TextStyle::new(11.5, 600.0))
+                    .font(TextStyle::new(9.5, 650.0).mono())
                     .color(p.text_muted)
-                    .w(96.0),
+                    .w(46.0),
             )
             .child(
                 text(value)
-                    .font(TextStyle::new(11.5, 500.0).mono())
+                    .font(TextStyle::new(11.0, 500.0).mono())
                     .color(p.text)
                     .truncate()
                     .grow(1.0)
@@ -68,17 +76,20 @@ pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
             )
     };
 
-    let mut details = col()
+    let mut readout = col()
         .key("installed-paths")
-        .w(492.0)
-        .gap(6.0)
-        .child(path_row(verb, appimage_path, "installed-appimage-path"));
+        .w(472.0)
+        .radius(6.0)
+        .fill(p.chrome)
+        .border(1.0, p.border)
+        .child(kv_row("PATH", appimage_path, "installed-appimage-path", false));
 
     if let Some(desktop_path) = &installed.result.desktop_entry_path {
-        details = details.child(path_row(
-            "Desktop entry",
+        readout = readout.child(kv_row(
+            "ENTRY",
             collapse_tilde(desktop_path),
             "installed-desktop-path",
+            true,
         ));
     }
 
@@ -88,7 +99,7 @@ pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
         for w in &installed.result.warnings {
             warn_col = warn_col.child(
                 text(w.clone())
-                    .font(TextStyle::new(11.5, 450.0))
+                    .font(TextStyle::new(11.0, 450.0).mono())
                     .color(p.warning_text)
                     .wrap(),
             );
@@ -96,15 +107,15 @@ pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
         warnings_box = Some(
             row()
                 .key("installed-warnings")
-                .w(492.0)
-                .px(12.0)
-                .py(8.0)
+                .w(472.0)
+                .px(10.0)
+                .py(7.0)
                 .gap(8.0)
-                .radius(9.0)
-                .fill(p.warning_soft)
+                .radius(6.0)
+                .fill(p.warning_bg)
                 .border(1.0, p.warning_border)
                 .items_start()
-                .child(icon(&WARNING_ICON, 15.0).color(p.warning))
+                .child(icon(&WARNING_ICON, 13.0).color(p.warning))
                 .child(warn_col),
         );
     }
@@ -116,46 +127,44 @@ pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
         .focusable(true)
         .cursor(Cursor::Pointer)
         .items_center()
-        .gap(7.0)
-        .px(18.0)
-        .py(9.0)
-        .radius(10.0)
-        .continuous_corners()
+        .gap(6.0)
+        .px(15.0)
+        .py(7.0)
+        .radius(6.0)
         .fill(p.accent)
+        .border(1.0, p.accent)
         .hover(p.accent_hover)
         .press(p.accent_press)
-        .press_scale(0.97)
-        .shadow(2.0, 8.0, p.shadow_glow)
+        .press_scale(0.98)
         .on_press(|s: &mut AppState| s.launch_installed())
-        .child(icon(&LAUNCH_ICON, 13.0).color(Color::WHITE))
+        .child(icon(&LAUNCH_ICON, 11.0).color(Color::WHITE))
         .child(
-            text("Launch App")
-                .font(TextStyle::new(13.0, 600.0))
+            text("Launch")
+                .font(TextStyle::new(12.5, 600.0))
                 .color(Color::WHITE),
         );
 
-    let show_folder_btn = row()
+    let reveal_btn = row()
         .key("btn-show-folder")
         .role("button")
-        .label("Show installed app in folder")
+        .label("Reveal installed app in folder")
         .focusable(true)
         .cursor(Cursor::Pointer)
         .items_center()
         .gap(6.0)
-        .px(14.0)
-        .py(9.0)
-        .radius(10.0)
-        .continuous_corners()
-        .fill(p.surface_elevated)
-        .border(1.0, p.control_border)
+        .px(13.0)
+        .py(7.0)
+        .radius(6.0)
+        .fill(p.control_active)
+        .border(1.0, p.border)
         .hover(p.control_hover)
         .press(p.control_press)
-        .press_scale(0.97)
+        .press_scale(0.98)
         .on_press(|s: &mut AppState, tx: &mut Tx| s.reveal_installed(tx))
-        .child(icon(&FOLDER_SMALL_ICON, 14.0).color(p.text_secondary))
+        .child(icon(&FOLDER_SMALL_ICON, 12.0).color(p.text_secondary))
         .child(
-            text("Show in Folder")
-                .font(TextStyle::new(13.0, 550.0))
+            text("Reveal")
+                .font(TextStyle::new(12.5, 550.0))
                 .color(p.text),
         );
 
@@ -165,65 +174,63 @@ pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
         .label("Install another AppImage")
         .focusable(true)
         .cursor(Cursor::Pointer)
-        .px(14.0)
-        .py(9.0)
-        .radius(10.0)
-        .continuous_corners()
-        .fill(p.control_bg)
-        .border(1.0, p.control_border)
+        .px(13.0)
+        .py(7.0)
+        .radius(6.0)
+        .fill(Color::TRANSPARENT)
+        .border(1.0, p.border)
         .hover(p.control_hover)
         .press(p.control_press)
-        .press_scale(0.97)
+        .press_scale(0.98)
         .on_press(|s: &mut AppState, tx: &mut Tx| s.clear_loaded(tx))
         .child(
             text("Install Another")
-                .font(TextStyle::new(13.0, 550.0))
+                .font(TextStyle::new(12.5, 550.0))
                 .color(p.text_secondary),
         );
 
-    let mut card = col()
-        .key("installed-card")
+    let mut stage = col()
+        .key("installed-stage")
         .w_full()
         .grow(1.0)
         .px(24.0)
-        .py(26.0)
-        .gap(14.0)
-        .radius(16.0)
-        .continuous_corners()
-        .gradient(p.stage_top, p.stage_bottom)
-        .border(1.0, p.border)
-        .shadow(3.0, 14.0, p.shadow_card)
+        .py(18.0)
+        .gap(13.0)
         .center()
         .child(hero_icon)
         .child(
             col()
                 .items_center()
-                .gap(4.0)
+                .gap(3.0)
                 .child(
                     text(format!("Installed {}", installed.app_name))
                         .key("installed-heading")
-                        .font(TextStyle::new(19.0, 650.0))
+                        .font(TextStyle::new(17.0, 650.0))
                         .color(p.text),
                 )
                 .child(
-                    text("Ready to launch from your desktop application menu")
-                        .font(TextStyle::new(12.5, 450.0))
-                        .color(p.text_secondary),
+                    text(if installed.result.moved {
+                        "moved & registered in desktop launcher"
+                    } else {
+                        "copied & registered in desktop launcher"
+                    })
+                    .font(TextStyle::new(11.0, 450.0).mono())
+                    .color(p.text_muted),
                 ),
         )
-        .child(details);
+        .child(readout);
 
     if let Some(warn) = warnings_box {
-        card = card.child(warn);
+        stage = stage.child(warn);
     }
 
-    card.child(
+    stage.child(
         row()
-            .pt(4.0)
-            .gap(10.0)
+            .pt(2.0)
+            .gap(8.0)
             .items_center()
             .child(launch_btn)
-            .child(show_folder_btn)
+            .child(reveal_btn)
             .child(another_btn),
     )
 }

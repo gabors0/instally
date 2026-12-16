@@ -3,35 +3,41 @@ use rune::{
     Color, Cursor, El, TextEdit, TextStyle, Tx, col, el, icon, row, text, text_input,
 };
 
-use crate::assets::{CHEVRON_DOWN_ICON, CHEVRON_UP_ICON};
+use crate::assets::{CHEVRON_DOWN_ICON, CHEVRON_RIGHT_ICON};
 use crate::state::{AppState, LoadedApp, STANDARD_CATEGORIES, Stage};
 use crate::theme::Palette;
 
 pub fn switch_control(
     key: &'static str,
     label: &'static str,
+    mono_label: bool,
     checked: bool,
     p: Palette,
     on_toggle: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
     let track_fill = if checked { p.accent } else { p.switch_off };
-    let knob_x = if checked { 16.0 } else { 2.0 };
+    let knob_x = if checked { 14.0 } else { 2.0 };
     let knob = el()
         .key(format!("{key}-knob"))
         .absolute(knob_x, 2.0)
-        .size(16.0, 16.0)
-        .radius(8.0)
+        .size(10.0, 10.0)
+        .radius(2.0)
         .fill(p.switch_knob)
-        .shadow(1.0, 3.0, Color::BLACK.alpha(0.22))
         .motion(motion::SNAPPY);
 
     let track = el()
         .key(format!("{key}-track"))
-        .size(34.0, 20.0)
-        .radius(10.0)
+        .size(26.0, 14.0)
+        .radius(3.5)
         .fill(track_fill)
         .motion(motion::SNAPPY)
         .child(knob);
+
+    let style = if mono_label {
+        TextStyle::new(11.5, 550.0).mono()
+    } else {
+        TextStyle::new(11.5, 550.0)
+    };
 
     row()
         .key(key)
@@ -41,17 +47,20 @@ pub fn switch_control(
         .focusable(true)
         .cursor(Cursor::Pointer)
         .items_center()
-        .gap(8.0)
-        .py(3.0)
+        .gap(7.0)
+        .py(2.0)
         .on_press(on_toggle)
         .child(track)
-        .child(text(label).font(TextStyle::new(12.5, 500.0)).color(p.text))
+        .child(text(label).font(style).color(p.text))
 }
 
-pub fn control_strip(s: &AppState, p: Palette) -> El {
+/// Single-line edge-to-edge industrial bottom utility bar replacing both the old
+/// floating control card and the separate footer row.
+pub fn bottom_utility_bar(s: &AppState, p: Palette) -> El {
     let desktop_toggle = switch_control(
         "toggle-desktop-entry",
-        "Create .desktop entry",
+        ".desktop",
+        true,
         s.create_desktop_entry,
         p,
         |s: &mut AppState, _| {
@@ -66,26 +75,17 @@ pub fn control_strip(s: &AppState, p: Palette) -> El {
             .label(format!("{title} AppImage"))
             .focusable(true)
             .cursor(Cursor::Pointer)
-            .px(11.0)
-            .py(4.0)
-            .radius(7.0)
+            .px(9.0)
+            .py(3.0)
+            .radius(3.5)
             .fill(if active {
-                p.surface_elevated
+                p.control_active
             } else {
                 Color::TRANSPARENT
             })
             .border(
                 if active { 1.0 } else { 0.0 },
                 if active { p.border } else { Color::TRANSPARENT },
-            )
-            .shadow(
-                if active { 1.0 } else { 0.0 },
-                if active { 3.0 } else { 0.0 },
-                if active {
-                    p.shadow_card
-                } else {
-                    Color::TRANSPARENT
-                },
             )
             .hover(if active {
                 Color::TRANSPARENT
@@ -95,7 +95,7 @@ pub fn control_strip(s: &AppState, p: Palette) -> El {
             .on_press(move |s: &mut AppState| s.move_file = set_move)
             .child(
                 text(title)
-                    .font(TextStyle::new(12.0, if active { 600.0 } else { 500.0 }))
+                    .font(TextStyle::new(11.5, if active { 600.0 } else { 500.0 }))
                     .color(if active { p.text } else { p.text_secondary }),
             )
     };
@@ -104,54 +104,54 @@ pub fn control_strip(s: &AppState, p: Palette) -> El {
         .key("move-copy-toggle")
         .padding(2.0)
         .gap(2.0)
-        .radius(9.0)
+        .radius(5.0)
         .fill(p.control_bg)
-        .border(1.0, p.border_subtle)
+        .border(1.0, p.border)
         .child(seg_btn("mode-move", "Move", s.move_file, true))
         .child(seg_btn("mode-copy", "Copy", !s.move_file, false));
 
     let has_loaded = matches!(s.stage, Stage::Loaded(_));
     let chevron = if s.customize_open {
-        &CHEVRON_UP_ICON
-    } else {
         &CHEVRON_DOWN_ICON
+    } else {
+        &CHEVRON_RIGHT_ICON
     };
 
-    let mut customize_btn = row()
+    let mut entry_btn = row()
         .key("toggle-customize")
         .role("button")
         .label("Customize desktop entry")
         .focusable(has_loaded)
         .items_center()
-        .gap(5.0)
-        .px(10.0)
-        .py(5.0)
-        .radius(8.0)
+        .gap(4.0)
+        .px(8.0)
+        .py(4.0)
+        .radius(5.0)
         .fill(if s.customize_open {
-            p.accent_soft
+            p.accent_tint
         } else {
-            p.control_bg
+            Color::TRANSPARENT
         })
         .border(
             1.0,
             if s.customize_open {
                 p.accent_border
             } else {
-                p.control_border
+                p.border
             },
         )
         .child(
-            text("Customize entry")
-                .font(TextStyle::new(12.0, 550.0))
+            text("Entry")
+                .font(TextStyle::new(11.5, 550.0))
                 .color(if !has_loaded {
                     p.text_muted
                 } else if s.customize_open {
                     p.accent_text
                 } else {
-                    p.text
+                    p.text_secondary
                 }),
         )
-        .child(icon(chevron, 13.0).color(if !has_loaded {
+        .child(icon(chevron, 11.0).color(if !has_loaded {
             p.text_muted
         } else if s.customize_open {
             p.accent
@@ -160,76 +160,120 @@ pub fn control_strip(s: &AppState, p: Palette) -> El {
         }));
 
     if has_loaded {
-        customize_btn = customize_btn
+        entry_btn = entry_btn
             .cursor(Cursor::Pointer)
             .hover(p.control_hover)
             .press(p.control_press)
             .on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_customize(tx));
     } else {
-        customize_btn = customize_btn.opacity(0.6);
+        entry_btn = entry_btn.opacity(0.5);
+    }
+
+    let mut install_btn = row()
+        .key("btn-install")
+        .role("button")
+        .label("Install AppImage")
+        .focusable(has_loaded)
+        .items_center()
+        .gap(4.0)
+        .px(14.0)
+        .py(5.5)
+        .radius(6.0)
+        .fill(if has_loaded { p.accent } else { p.control_bg })
+        .border(
+            1.0,
+            if has_loaded { p.accent } else { p.border },
+        )
+        .child(
+            text("Install →")
+                .font(TextStyle::new(12.0, 600.0))
+                .color(if has_loaded {
+                    Color::WHITE
+                } else {
+                    p.text_muted
+                }),
+        );
+
+    if has_loaded {
+        install_btn = install_btn
+            .cursor(Cursor::Pointer)
+            .hover(p.accent_hover)
+            .press(p.accent_press)
+            .press_scale(0.98)
+            .on_press(|s: &mut AppState, tx: &mut Tx| s.run_install(tx));
     }
 
     row()
-        .key("control-strip")
+        .key("bottom-utility-bar")
         .w_full()
         .px(14.0)
-        .py(9.0)
-        .radius(12.0)
-        .continuous_corners()
-        .fill(p.surface)
-        .border(1.0, p.border)
+        .py(8.0)
+        .fill(p.chrome)
+        .border_sides([1.0, 0.0, 0.0, 0.0], p.hairline)
         .items_center()
         .justify_between()
         .gap(10.0)
-        .child(desktop_toggle)
         .child(
             row()
                 .items_center()
-                .gap(8.0)
+                .gap(10.0)
+                .child(desktop_toggle)
                 .child(move_copy_segment)
-                .child(customize_btn),
+                .child(entry_btn),
         )
+        .child(install_btn)
+}
+
+fn section_label(label_text: &'static str, p: Palette) -> El {
+    text(label_text)
+        .font(TextStyle::new(9.5, 650.0).mono())
+        .color(p.text_muted)
 }
 
 fn form_field(
     key: &'static str,
     label_text: &'static str,
     placeholder_text: &'static str,
+    mono: bool,
     edit: &TextEdit,
     p: Palette,
     lens: impl for<'a> Fn(&'a mut AppState) -> Option<&'a mut TextEdit> + 'static,
 ) -> El {
-    let field = text_input(edit, TextStyle::new(12.5, 450.0))
+    let input_style = if mono {
+        TextStyle::new(11.5, 450.0).mono()
+    } else {
+        TextStyle::new(12.0, 450.0)
+    };
+
+    let field = text_input(edit, input_style)
         .key(key)
         .label(label_text)
         .single_line()
-        .placeholder(placeholder_text, p.input_placeholder)
+        .placeholder(placeholder_text, p.placeholder)
         .color(p.text)
         .w_full()
-        .px(9.0)
-        .py(6.0)
-        .radius(7.0)
+        .px(8.0)
+        .py(5.0)
+        .radius(5.0)
         .fill(p.input_bg)
-        .border(1.0, p.input_border)
+        .border(1.0, p.border)
         .on_edit_opt(lens);
 
     col()
         .grow(1.0)
         .min_w(0.0)
         .gap(4.0)
-        .child(
-            text(label_text)
-                .font(TextStyle::new(11.0, 600.0))
-                .color(p.text_secondary),
-        )
+        .child(section_label(label_text, p))
         .child(field)
 }
 
+/// Full-width flat recessed drawer between the stage and the bottom utility bar.
 pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
     let name_field = form_field(
         "input-entry-name",
-        "Name",
+        "NAME",
         "Application name",
+        false,
         &app.name_edit,
         p,
         |s| match &mut s.stage {
@@ -240,8 +284,9 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
 
     let comment_field = form_field(
         "input-entry-comment",
-        "Comment",
+        "COMMENT",
         "Short description",
+        false,
         &app.comment_edit,
         p,
         |s| match &mut s.stage {
@@ -252,8 +297,9 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
 
     let extra_args_field = form_field(
         "input-extra-args",
-        "Extra args",
+        "EXTRA ARGS",
         "e.g. --ozone-platform=wayland",
+        true,
         &app.extra_args_edit,
         p,
         |s| match &mut s.stage {
@@ -264,21 +310,18 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
 
     let terminal_toggle = col()
         .gap(4.0)
-        .child(
-            text("Execution")
-                .font(TextStyle::new(11.0, 600.0))
-                .color(p.text_secondary),
-        )
+        .child(section_label("TERMINAL", p))
         .child(
             el()
-                .px(10.0)
+                .px(9.0)
                 .py(4.0)
-                .radius(7.0)
-                .fill(p.card_muted)
-                .border(1.0, p.border_subtle)
+                .radius(5.0)
+                .fill(p.input_bg)
+                .border(1.0, p.border)
                 .child(switch_control(
                     "toggle-terminal",
-                    "Run in terminal",
+                    "Terminal",
+                    false,
                     app.desktop.terminal,
                     p,
                     |s: &mut AppState, _| {
@@ -289,7 +332,7 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
                 )),
         );
 
-    let mut chips = row().key("category-chips").w_full().flex_wrap().gap(6.0);
+    let mut chips = row().key("category-chips").w_full().flex_wrap().gap(5.0);
     for cat in STANDARD_CATEGORIES {
         let active = s.has_category(cat);
         let chip = el()
@@ -299,11 +342,11 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
             .checked(active)
             .focusable(true)
             .cursor(Cursor::Pointer)
-            .px(9.0)
-            .py(4.0)
-            .radius(999.0)
-            .fill(if active { p.accent } else { p.control_bg })
-            .border(1.0, if active { p.accent } else { p.control_border })
+            .px(7.5)
+            .py(3.0)
+            .radius(4.0)
+            .fill(if active { p.accent } else { p.input_bg })
+            .border(1.0, if active { p.accent } else { p.border })
             .hover(if active {
                 p.accent_hover
             } else {
@@ -312,24 +355,24 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
             .on_press(move |s: &mut AppState| s.toggle_category(cat))
             .child(
                 text(cat)
-                    .font(TextStyle::new(11.5, if active { 600.0 } else { 500.0 }))
+                    .font(TextStyle::new(11.0, if active { 600.0 } else { 500.0 }))
                     .color(if active { Color::WHITE } else { p.text_secondary }),
             );
         chips = chips.child(chip);
     }
 
-    let custom_cat_input = text_input(&app.custom_categories_edit, TextStyle::new(12.0, 450.0))
+    let custom_cat_input = text_input(&app.custom_categories_edit, TextStyle::new(11.5, 450.0))
         .key("input-custom-categories")
         .label("Additional categories")
         .single_line()
-        .placeholder("Custom categories (comma-separated)", p.input_placeholder)
+        .placeholder("Additional categories (comma-separated)", p.placeholder)
         .color(p.text)
         .w_full()
-        .px(9.0)
-        .py(5.0)
-        .radius(7.0)
+        .px(8.0)
+        .py(4.5)
+        .radius(5.0)
         .fill(p.input_bg)
-        .border(1.0, p.input_border)
+        .border(1.0, p.border)
         .on_edit_opt(|s: &mut AppState| match &mut s.stage {
             Stage::Loaded(a) => Some(&mut a.custom_categories_edit),
             _ => None,
@@ -342,20 +385,20 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
         .label("Toggle raw desktop entry preview")
         .focusable(true)
         .cursor(Cursor::Pointer)
-        .px(9.0)
-        .py(4.0)
-        .radius(6.0)
+        .px(8.0)
+        .py(3.0)
+        .radius(4.0)
         .fill(if s.show_raw_desktop {
-            p.accent_soft
+            p.accent_tint
         } else {
-            p.control_bg
+            Color::TRANSPARENT
         })
         .border(
             1.0,
             if s.show_raw_desktop {
                 p.accent_border
             } else {
-                p.control_border
+                p.border
             },
         )
         .hover(p.control_hover)
@@ -364,17 +407,13 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
             s.sync_window_height(tx);
         })
         .child(
-            text(if s.show_raw_desktop {
-                "Hide .desktop"
-            } else {
-                "Preview .desktop"
-            })
-            .font(TextStyle::new(11.5, 550.0))
-            .color(if s.show_raw_desktop {
-                p.accent_text
-            } else {
-                p.text_secondary
-            }),
+            text(if s.show_raw_desktop { "Hide" } else { "Preview" })
+                .font(TextStyle::new(11.0, 550.0))
+                .color(if s.show_raw_desktop {
+                    p.accent_text
+                } else {
+                    p.text_secondary
+                }),
         );
 
     let preview_bar = row()
@@ -383,50 +422,33 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
         .items_center()
         .justify_between()
         .gap(8.0)
-        .pt(6.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], p.border_subtle)
+        .pt(8.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], p.hairline)
         .child(
-            row()
+            text(preview_path)
+                .key("desktop-target-path")
+                .font(TextStyle::new(10.5, 450.0).mono())
+                .color(p.text_muted)
+                .truncate()
                 .grow(1.0)
-                .min_w(0.0)
-                .items_center()
-                .gap(6.0)
-                .child(
-                    text("Target:")
-                        .font(TextStyle::new(11.0, 600.0))
-                        .color(p.text_muted),
-                )
-                .child(
-                    text(preview_path)
-                        .key("desktop-target-path")
-                        .font(TextStyle::new(11.0, 500.0).mono())
-                        .color(p.text_secondary)
-                        .truncate()
-                        .grow(1.0)
-                        .min_w(0.0),
-                ),
+                .min_w(0.0),
         )
         .child(preview_btn);
 
     let mut drawer = col()
         .key("customize-drawer")
         .w_full()
-        .padding(14.0)
+        .px(16.0)
+        .py(12.0)
         .gap(10.0)
-        .radius(12.0)
-        .continuous_corners()
-        .fill(p.surface)
-        .border(1.0, p.border)
+        .fill(p.drawer)
+        .border_sides([1.0, 0.0, 0.0, 0.0], p.hairline)
         .child(row().w_full().gap(10.0).child(name_field).child(comment_field))
         .child(
             col()
                 .w_full()
-                .gap(6.0)
-                .child(
-                    text("Categories")
-                        .font(TextStyle::new(11.0, 600.0))
-                        .color(p.text_secondary),
-                )
+                .gap(5.0)
+                .child(section_label("CATEGORIES", p))
                 .child(chips)
                 .child(custom_cat_input),
         )
@@ -446,13 +468,13 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
             el()
                 .key("raw-desktop-preview")
                 .w_full()
-                .padding(10.0)
-                .radius(8.0)
+                .padding(9.0)
+                .radius(5.0)
                 .fill(p.code_bg)
-                .border(1.0, p.code_border)
+                .border(1.0, p.border)
                 .child(
                     text(rendered)
-                        .font(TextStyle::new(11.0, 400.0).mono().lh(16.0))
+                        .font(TextStyle::new(10.5, 400.0).mono().lh(15.0))
                         .color(p.text_secondary)
                         .wrap(),
                 ),

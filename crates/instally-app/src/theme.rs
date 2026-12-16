@@ -8,166 +8,159 @@ fn rgb(v: u32) -> Color {
     )
 }
 
-/// Primary Instally brand purple (`#6f55a5`) and harmonized tints/shades.
-fn brand() -> Color {
+/// Instally brand accent (`#6f55a5`) used sparingly for active drop targets,
+/// active indicators, and the enabled primary action.
+fn brand_light_mode() -> Color {
     rgb(0x6f55a5)
 }
-fn brand_dark() -> Color {
-    rgb(0x583f8c)
-}
-fn brand_light() -> Color {
-    rgb(0x8c73bf)
-}
-fn brand_soft() -> Color {
-    rgb(0xd8ccfa)
+
+fn brand_dark_mode() -> Color {
+    rgb(0x8368bd)
 }
 
-/// Complete visual palette for Light (default) and Dark modes, harmonized with `#6f55a5`.
+/// Industrial, neutral palette for Light (anodized aluminum) and Dark (matte graphite) modes.
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
-    pub bg: Color,
-    pub surface: Color,
-    pub surface_elevated: Color,
-    pub stage_top: Color,
-    pub stage_bottom: Color,
-    pub card: Color,
-    pub card_muted: Color,
-    pub border: Color,
-    pub border_subtle: Color,
-    pub text: Color,
-    pub text_secondary: Color,
-    pub text_muted: Color,
-    pub accent: Color,
-    pub accent_hover: Color,
-    pub accent_press: Color,
-    pub accent_soft: Color,
-    pub accent_border: Color,
-    pub accent_text: Color,
-    pub arrow_idle: Color,
-    pub arrow_active: Color,
+    pub canvas: Color,
+    pub chrome: Color,
+    pub drawer: Color,
     pub control_bg: Color,
-    pub control_border: Color,
+    pub control_active: Color,
     pub control_hover: Color,
     pub control_press: Color,
     pub input_bg: Color,
-    pub input_border: Color,
-    pub input_placeholder: Color,
+    pub code_bg: Color,
+
+    pub hairline: Color,
+    pub border: Color,
+    pub border_strong: Color,
+
+    pub text: Color,
+    pub text_secondary: Color,
+    pub text_muted: Color,
+    pub placeholder: Color,
+
+    pub accent: Color,
+    pub accent_hover: Color,
+    pub accent_press: Color,
+    pub accent_tint: Color,
+    pub accent_border: Color,
+    pub accent_text: Color,
+
+    pub arrow_idle: Color,
+    pub arrow_active: Color,
+
     pub switch_off: Color,
     pub switch_knob: Color,
-    pub pill_bg: Color,
-    pub pill_text: Color,
+
     pub success: Color,
     pub warning: Color,
-    pub warning_soft: Color,
+    pub warning_bg: Color,
     pub warning_border: Color,
     pub warning_text: Color,
     pub error: Color,
-    pub error_soft: Color,
+    pub error_bg: Color,
     pub error_border: Color,
     pub error_text: Color,
-    pub shadow_card: Color,
+
+    pub shadow_icon: Color,
     pub shadow_lift: Color,
-    pub shadow_glow: Color,
-    pub code_bg: Color,
-    pub code_border: Color,
 }
 
 pub fn palette(dark: bool) -> Palette {
     if dark {
         Palette {
-            bg: rgb(0x16141d),
-            surface: rgb(0x1e1b28),
-            surface_elevated: rgb(0x262233),
-            stage_top: rgb(0x211d2c),
-            stage_bottom: rgb(0x1a1724),
-            card: rgb(0x252132),
-            card_muted: rgb(0x1d1a27),
-            border: Color::WHITE.alpha(0.11),
-            border_subtle: Color::WHITE.alpha(0.065),
-            text: rgb(0xf4f2fa),
-            text_secondary: rgb(0xb6aec9),
-            text_muted: rgb(0x887fa0),
-            accent: brand_light(),
-            accent_hover: rgb(0x9d86cc),
-            accent_press: brand(),
-            accent_soft: brand().alpha(0.24),
-            accent_border: brand_light().alpha(0.60),
-            accent_text: rgb(0xe7defa),
-            arrow_idle: rgb(0x52486b),
-            arrow_active: brand_soft(),
-            control_bg: rgb(0x2b2638),
-            control_border: Color::WHITE.alpha(0.12),
+            canvas: rgb(0x141416),
+            chrome: rgb(0x1b1b1e),
+            drawer: rgb(0x18181b),
+            control_bg: rgb(0x232328),
+            control_active: rgb(0x2f2f36),
             control_hover: Color::WHITE.alpha(0.06),
-            control_press: Color::WHITE.alpha(0.10),
-            input_bg: rgb(0x181521),
-            input_border: Color::WHITE.alpha(0.14),
-            input_placeholder: rgb(0x706887),
-            switch_off: rgb(0x3a344c),
-            switch_knob: Color::WHITE,
-            pill_bg: rgb(0x2e2840),
-            pill_text: rgb(0xcfc5e8),
-            success: rgb(0x34d399),
-            warning: rgb(0xfbbf24),
-            warning_soft: rgb(0xfbbf24).alpha(0.15),
-            warning_border: rgb(0xfbbf24).alpha(0.42),
-            warning_text: rgb(0xfde68a),
-            error: rgb(0xf87171),
-            error_soft: rgb(0xf87171).alpha(0.16),
-            error_border: rgb(0xf87171).alpha(0.45),
-            error_text: rgb(0xfecaca),
-            shadow_card: Color::BLACK.alpha(0.40),
-            shadow_lift: Color::BLACK.alpha(0.55),
-            shadow_glow: brand_light().alpha(0.38),
-            code_bg: rgb(0x13111a),
-            code_border: Color::WHITE.alpha(0.09),
+            control_press: Color::WHITE.alpha(0.11),
+            input_bg: rgb(0x101012),
+            code_bg: rgb(0x101012),
+
+            hairline: Color::WHITE.alpha(0.09),
+            border: Color::WHITE.alpha(0.13),
+            border_strong: Color::WHITE.alpha(0.24),
+
+            text: rgb(0xf2f2f4),
+            text_secondary: rgb(0x9a9aa4),
+            text_muted: rgb(0x666670),
+            placeholder: rgb(0x55555e),
+
+            accent: brand_dark_mode(),
+            accent_hover: rgb(0x9278cb),
+            accent_press: brand_light_mode(),
+            accent_tint: brand_dark_mode().alpha(0.14),
+            accent_border: brand_dark_mode().alpha(0.82),
+            accent_text: rgb(0xc4b2ed),
+
+            arrow_idle: rgb(0x4c4c56),
+            arrow_active: rgb(0xa38ad9),
+
+            switch_off: rgb(0x32323a),
+            switch_knob: rgb(0xf2f2f4),
+
+            success: rgb(0x22c55e),
+            warning: rgb(0xf59e0b),
+            warning_bg: rgb(0xf59e0b).alpha(0.12),
+            warning_border: rgb(0xf59e0b).alpha(0.38),
+            warning_text: rgb(0xfcd34d),
+            error: rgb(0xef4444),
+            error_bg: rgb(0xef4444).alpha(0.13),
+            error_border: rgb(0xef4444).alpha(0.42),
+            error_text: rgb(0xfca5a5),
+
+            shadow_icon: Color::BLACK.alpha(0.46),
+            shadow_lift: Color::BLACK.alpha(0.68),
         }
     } else {
         Palette {
-            bg: rgb(0xf5f3fa),
-            surface: Color::WHITE,
-            surface_elevated: Color::WHITE,
-            stage_top: Color::WHITE,
-            stage_bottom: rgb(0xf8f6fc),
-            card: Color::WHITE,
-            card_muted: rgb(0xf2eef9),
-            border: rgb(0x3b1e7a).alpha(0.12),
-            border_subtle: rgb(0x3b1e7a).alpha(0.075),
-            text: rgb(0x1f1930),
-            text_secondary: rgb(0x5e5575),
-            text_muted: rgb(0x847b99),
-            accent: brand(),
-            accent_hover: rgb(0x624997),
-            accent_press: brand_dark(),
-            accent_soft: rgb(0xede7f9),
-            accent_border: brand().alpha(0.45),
-            accent_text: rgb(0x4b357a),
-            arrow_idle: rgb(0xc6bae3),
-            arrow_active: brand(),
-            control_bg: rgb(0xf4f1fa),
-            control_border: rgb(0x3b1e7a).alpha(0.13),
-            control_hover: rgb(0x6f55a5).alpha(0.08),
-            control_press: rgb(0x6f55a5).alpha(0.15),
-            input_bg: Color::WHITE,
-            input_border: rgb(0x3b1e7a).alpha(0.18),
-            input_placeholder: rgb(0x9a91b0),
-            switch_off: rgb(0xd5cde6),
-            switch_knob: Color::WHITE,
-            pill_bg: rgb(0xefeaf9),
-            pill_text: rgb(0x523c82),
+            canvas: rgb(0xececee),
+            chrome: rgb(0xe3e3e6),
+            drawer: rgb(0xe7e7ea),
+            control_bg: rgb(0xdadadf),
+            control_active: rgb(0xf7f7f8),
+            control_hover: Color::BLACK.alpha(0.05),
+            control_press: Color::BLACK.alpha(0.10),
+            input_bg: rgb(0xf8f8fa),
+            code_bg: rgb(0xe0e0e4),
+
+            hairline: Color::BLACK.alpha(0.10),
+            border: Color::BLACK.alpha(0.14),
+            border_strong: Color::BLACK.alpha(0.26),
+
+            text: rgb(0x141416),
+            text_secondary: rgb(0x5c5c66),
+            text_muted: rgb(0x8a8a94),
+            placeholder: rgb(0x94949e),
+
+            accent: brand_light_mode(),
+            accent_hover: rgb(0x614896),
+            accent_press: rgb(0x533d84),
+            accent_tint: brand_light_mode().alpha(0.09),
+            accent_border: brand_light_mode().alpha(0.78),
+            accent_text: rgb(0x58408a),
+
+            arrow_idle: rgb(0x9a9aa4),
+            arrow_active: brand_light_mode(),
+
+            switch_off: rgb(0xc3c3cc),
+            switch_knob: rgb(0xfafafb),
+
             success: rgb(0x16a34a),
-            warning: rgb(0xd97706),
-            warning_soft: rgb(0xf59e0b).alpha(0.13),
-            warning_border: rgb(0xd97706).alpha(0.36),
+            warning: rgb(0xb45309),
+            warning_bg: rgb(0xd97706).alpha(0.11),
+            warning_border: rgb(0xb45309).alpha(0.36),
             warning_text: rgb(0x92400e),
             error: rgb(0xdc2626),
-            error_soft: rgb(0xdc2626).alpha(0.09),
-            error_border: rgb(0xdc2626).alpha(0.32),
+            error_bg: rgb(0xdc2626).alpha(0.09),
+            error_border: rgb(0xdc2626).alpha(0.34),
             error_text: rgb(0x991b1b),
-            shadow_card: rgb(0x2c1b54).alpha(0.08),
-            shadow_lift: rgb(0x2c1b54).alpha(0.24),
-            shadow_glow: brand().alpha(0.28),
-            code_bg: rgb(0xf8f6fc),
-            code_border: rgb(0x3b1e7a).alpha(0.11),
+
+            shadow_icon: Color::BLACK.alpha(0.17),
+            shadow_lift: Color::BLACK.alpha(0.28),
         }
     }
 }
