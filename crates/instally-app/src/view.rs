@@ -461,9 +461,9 @@ fn center_arrow(s: &AppState, p: Palette) -> El {
 
     if active {
         arrow_col = arrow_col.child(
-            text("DROP TO INSTALL")
+            text("Drop to install")
                 .key("arrow-drag-cue")
-                .font(TextStyle::new(9.5, 650.0).mono())
+                .font(TextStyle::new(10.5, 550.0))
                 .color(p.arrow_active),
         );
     }
@@ -511,8 +511,8 @@ fn destination_folder_slot(s: &AppState, dark: bool, p: Palette) -> El {
             .radius(4.0)
             .fill(p.accent)
             .child(
-                text("RELEASE TO INSTALL")
-                    .font(TextStyle::new(9.5, 650.0).mono())
+                text("Release to install")
+                    .font(TextStyle::new(11.0, 550.0))
                     .color(Color::WHITE),
             )
     } else if s.editing_target_dir {
@@ -726,11 +726,11 @@ fn destination_folder_slot(s: &AppState, dark: bool, p: Palette) -> El {
                     })
                     .child(
                         text(if overwrite {
-                            "EXISTS · OVERWRITE"
+                            "Exists · Overwrite"
                         } else {
-                            "EXISTS · KEEP BOTH"
+                            "Exists · Keep both"
                         })
-                        .font(TextStyle::new(9.5, 650.0).mono())
+                        .font(TextStyle::new(10.5, 550.0))
                         .color(p.warning_text),
                     ),
             );

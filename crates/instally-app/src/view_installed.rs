@@ -62,7 +62,7 @@ pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
             )
             .child(
                 text(label)
-                    .font(TextStyle::new(9.5, 650.0).mono())
+                    .font(TextStyle::new(11.0, 550.0))
                     .color(p.text_muted)
                     .w(46.0),
             )
@@ -82,11 +82,11 @@ pub fn installed_view(installed: &InstalledView, p: Palette) -> El {
         .radius(6.0)
         .fill(p.chrome)
         .border(1.0, p.border)
-        .child(kv_row("PATH", appimage_path, "installed-appimage-path", false));
+        .child(kv_row("Path", appimage_path, "installed-appimage-path", false));
 
     if let Some(desktop_path) = &installed.result.desktop_entry_path {
         readout = readout.child(kv_row(
-            "ENTRY",
+            "Entry",
             collapse_tilde(desktop_path),
             "installed-desktop-path",
             true,

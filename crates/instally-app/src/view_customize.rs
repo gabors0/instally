@@ -226,7 +226,7 @@ pub fn bottom_utility_bar(s: &AppState, p: Palette) -> El {
 
 fn section_label(label_text: &'static str, p: Palette) -> El {
     text(label_text)
-        .font(TextStyle::new(9.5, 650.0).mono())
+        .font(TextStyle::new(11.0, 550.0))
         .color(p.text_muted)
 }
 
@@ -271,7 +271,7 @@ fn form_field(
 pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
     let name_field = form_field(
         "input-entry-name",
-        "NAME",
+        "Name",
         "Application name",
         false,
         &app.name_edit,
@@ -284,7 +284,7 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
 
     let comment_field = form_field(
         "input-entry-comment",
-        "COMMENT",
+        "Comment",
         "Short description",
         false,
         &app.comment_edit,
@@ -297,7 +297,7 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
 
     let extra_args_field = form_field(
         "input-extra-args",
-        "EXTRA ARGS",
+        "Extra args",
         "e.g. --ozone-platform=wayland",
         true,
         &app.extra_args_edit,
@@ -310,7 +310,7 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
 
     let terminal_toggle = col()
         .gap(4.0)
-        .child(section_label("TERMINAL", p))
+        .child(section_label("Terminal", p))
         .child(
             el()
                 .px(9.0)
@@ -448,7 +448,7 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
             col()
                 .w_full()
                 .gap(5.0)
-                .child(section_label("CATEGORIES", p))
+                .child(section_label("Categories", p))
                 .child(chips)
                 .child(custom_cat_input),
         )
