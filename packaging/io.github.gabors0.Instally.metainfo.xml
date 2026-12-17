@@ -79,6 +79,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="1.1" date="2026-12-17">
+      <description>
+        <p>Store extracted AppImage icons in an Instally-owned directory and reference them by absolute path in .desktop entries so built-in desktop theme icons never shadow an AppImage's own icon.</p>
+      </description>
+    </release>
     <release version="1.0" date="2026-12-16">
       <description>
         <p>First stable release, with a unified title bar that shows project links and the version when you hover over the logo.</p>
