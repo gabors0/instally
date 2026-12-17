@@ -28,7 +28,7 @@ Expand the **Entry** drawer to customize the launcher name, comment, freedesktop
 
 ## Features
 
-- **macOS DMG-style drag-to-folder canvas** — Drag the extracted app icon across the stage and drop it onto the destination folder with spring-back physics, hover glow, and click-to-install fallback.
+- **macOS DMG-style drag-to-folder canvas** — Drag the extracted app icon across the stage and drop it onto the destination folder with spring-back physics, hover glow, and click-to-install fallback. Drag the icon out of the window to clear it.
 - **"Open With" menu & direct drag-and-drop** — Registers for AppImage MIME types (`application/vnd.appimage`, `application/x-iso9660-appimage`) so you can open any `.AppImage` directly from your file manager or drop files onto the window.
 - **Customizable destination folder before dragging** — Switch between presets (`~/Applications`, `~/.local/bin`), pick any directory with the native folder chooser, or type a custom path—and save your preferred default in `~/.config/instally/config.toml`.
 - **Customizable `.desktop` entry** — Edit the launcher name, comment, categories, extra launch arguments, and terminal toggle, or inspect the generated `.desktop` file before installing.
@@ -123,7 +123,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ### Headless UI snapshots and accessibility tree
 
-Instally ships with deterministic built-in UI scenes (`empty`, `loaded`, `dragging`, `customize`, `installed`) powered by Rune's headless runner (enabled in debug builds and compiled out of stripped release binaries by default), so you can render crisp PNGs or inspect the accessibility tree without a display server:
+Instally ships with deterministic built-in UI scenes (`empty`, `loaded`, `loaded-dark`, `dragging`, `drag-out`, `drop-hover`, `customize`, `installed`) powered by Rune's headless runner (enabled in debug builds and compiled out of stripped release binaries by default), so you can render crisp PNGs or inspect the accessibility tree without a display server:
 
 ```bash
 # Build debug binary (includes Rune headless tooling)

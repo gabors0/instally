@@ -13,8 +13,8 @@ use rune::{App, AppSpec, ColorScheme, Titlebar};
 
 use crate::fx::InstallyFx;
 use crate::state::{
-    AppState, WINDOW_HEIGHT_COMPACT, WINDOW_WIDTH, scene_customize, scene_dragging, scene_empty,
-    scene_installed, scene_loaded, scene_loaded_dark,
+    AppState, WINDOW_HEIGHT_COMPACT, WINDOW_WIDTH, scene_customize, scene_drag_out, scene_dragging,
+    scene_drop_hover, scene_empty, scene_installed, scene_loaded, scene_loaded_dark,
 };
 use crate::titlebar::TITLEBAR_HEIGHT;
 use crate::view::view;
@@ -27,6 +27,8 @@ fn main() {
             ("loaded", scene_loaded),
             ("loaded-dark", scene_loaded_dark),
             ("dragging", scene_dragging),
+            ("drag-out", scene_drag_out),
+            ("drop-hover", scene_drop_hover),
             ("customize", scene_customize),
             ("installed", scene_installed),
         ],
@@ -141,6 +143,174 @@ mod tests {
         assert!(matches!(rt.state.stage, crate::state::Stage::Loaded(_)));
         assert_eq!(rt.state.drag_offset.get(), [0.0, 0.0]);
         assert_eq!(rt.state.drag_rotation.get(), 0.0);
+    }
+
+    /// Loads the sample app and drags its icon to `point` without releasing.
+    fn drag_icon_to(point: (f32, f32)) -> Runtime<AppState> {
+        let mut rt = runtime_for_scene(scene_loaded, (WINDOW_WIDTH, WINDOW_HEIGHT_COMPACT));
+        rt.frame(1.0 / 60.0);
+        let (x, y) = rt.find("draggable-app-icon").expect("draggable app icon");
+        rt.pointer_down(x, y);
+        rt.pointer_move(point.0, point.1);
+        rt.frame(2.0 / 60.0);
+        rt
+    }
+
+    #[test]
+    fn releasing_icon_outside_any_window_edge_clears_loaded_app() {
+        let (mid_x, mid_y) = (WINDOW_WIDTH * 0.5, WINDOW_HEIGHT_COMPACT * 0.5);
+        for (x, y) in [
+            (-20.0, mid_y),
+            (WINDOW_WIDTH + 20.0, mid_y),
+            (mid_x, -20.0),
+            (mid_x, WINDOW_HEIGHT_COMPACT + 20.0),
+        ] {
+            let mut rt = drag_icon_to((x, y));
+            assert!(rt.state.drag.is_outside_window(), "outside at {x},{y}");
+            assert!(
+                matches!(rt.state.stage, crate::state::Stage::Loaded(_)),
+                "must not clear before release at {x},{y}"
+            );
+
+            rt.pointer_up(x, y);
+            rt.frame(3.0 / 60.0);
+            assert!(
+                matches!(rt.state.stage, crate::state::Stage::Empty),
+                "must clear on release at {x},{y}"
+            );
+            assert!(!rt.state.drag.is_dragging());
+            assert_eq!(rt.state.drag_offset.get(), [0.0, 0.0]);
+        }
+    }
+
+    #[test]
+    fn dragging_icon_out_and_back_in_keeps_loaded_app() {
+        let mut rt = drag_icon_to((-20.0, 180.0));
+        assert!(rt.state.drag.is_outside_window());
+
+        let back = (WINDOW_WIDTH * 0.5, WINDOW_HEIGHT_COMPACT * 0.5);
+        rt.pointer_move(back.0, back.1);
+        rt.frame(3.0 / 60.0);
+        assert!(rt.state.drag.is_dragging());
+        assert!(!rt.state.drag.is_outside_window());
+
+        rt.pointer_up(back.0, back.1);
+        rt.frame(4.0 / 60.0);
+        assert!(matches!(rt.state.stage, crate::state::Stage::Loaded(_)));
+    }
+
+    #[test]
+    fn cancelling_drag_outside_window_keeps_loaded_app() {
+        let mut rt = drag_icon_to((-20.0, 180.0));
+        assert!(rt.state.drag.is_outside_window());
+
+        rt.cancel_pointer();
+        rt.frame(3.0 / 60.0);
+        assert!(!rt.state.drag.is_dragging());
+        assert!(matches!(rt.state.stage, crate::state::Stage::Loaded(_)));
+    }
+
+    /// Asserts `key` is the last thing the root paints, spans the window, and ignores the pointer.
+    fn assert_window_glow(rt: &Runtime<AppState>, key: &str) {
+        let elements = rt.elements();
+        let glow = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+            .unwrap_or_else(|| panic!("{key} must be shown"));
+        assert_eq!(glow.rect, [0.0, 0.0, WINDOW_WIDTH, WINDOW_HEIGHT_COMPACT]);
+        assert!(glow.inert, "{key} must not take pointer input");
+        assert_eq!(
+            elements.last().and_then(|e| e.key.as_deref()),
+            Some(key),
+            "{key} must paint above the title bar and bottom bar"
+        );
+    }
+
+    fn shows(rt: &Runtime<AppState>, key: &str) -> bool {
+        rt.elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    }
+
+    #[test]
+    fn dragging_icon_outside_window_shows_clear_glow_and_label() {
+        let mut rt = drag_icon_to((-20.0, 180.0));
+        opacity_over(&mut rt, "window-glow-clear", 90);
+        assert_window_glow(&rt, "window-glow-clear");
+        assert!(shows(&rt, "release-to-clear-caption"));
+        assert!(!shows(&rt, "arrow-drag-cue"));
+
+        rt.pointer_move(WINDOW_WIDTH * 0.5, WINDOW_HEIGHT_COMPACT * 0.5);
+        rt.frame(4.0 / 60.0);
+        assert!(!shows(&rt, "window-glow-clear"));
+        assert!(!shows(&rt, "release-to-clear-caption"));
+        assert!(shows(&rt, "arrow-drag-cue"));
+    }
+
+    #[test]
+    fn file_drop_hover_glows_around_the_whole_window() {
+        let mut rt = runtime_for_scene(scene_drop_hover, (WINDOW_WIDTH, WINDOW_HEIGHT_COMPACT));
+        assert_window_glow(&rt, "window-glow-drop");
+
+        rt.update(|s, _| s.os_drop_hover = false);
+        rt.frame(1.0 / 60.0);
+        assert!(!shows(&rt, "window-glow-drop"));
+    }
+
+    /// Steps `frames` frames at 60 fps and returns the opacity of `key` after each, exits included.
+    fn opacity_over(rt: &mut Runtime<AppState>, key: &str, frames: usize) -> Vec<f32> {
+        (0..frames)
+            .map(|_| {
+                rt.frame(1.0 / 60.0);
+                rt.elements()
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(key))
+                    .map_or(0.0, |e| e.opacity)
+            })
+            .collect()
+    }
+
+    /// Both glows start from events Rune applies instantly unless the handler asks for motion.
+    fn assert_fades_in(opacity: &[f32]) {
+        assert!(opacity[0] < 0.2, "must not pop in: {opacity:?}");
+        assert!(opacity[5] < 0.9, "must take a visible while: {opacity:?}");
+        assert!(*opacity.last().unwrap() > 0.95, "must settle lit: {opacity:?}");
+    }
+
+    fn assert_fades_out(opacity: &[f32]) {
+        assert!(opacity[0] > 0.6, "must not cut out: {opacity:?}");
+        assert!(*opacity.last().unwrap() < 0.05, "must go away: {opacity:?}");
+    }
+
+    #[test]
+    fn clear_glow_fades_in_and_out_while_dragging() {
+        let inside = (200.0, 150.0);
+        let outside = (-20.0, 150.0);
+        let mut rt = drag_icon_to(inside);
+        opacity_over(&mut rt, "window-glow-clear", 30);
+
+        rt.pointer_move(outside.0, outside.1);
+        assert_fades_in(&opacity_over(&mut rt, "window-glow-clear", 30));
+
+        rt.pointer_move(inside.0, inside.1);
+        assert_fades_out(&opacity_over(&mut rt, "window-glow-clear", 40));
+
+        rt.pointer_move(outside.0, outside.1);
+        opacity_over(&mut rt, "window-glow-clear", 30);
+        rt.pointer_up(outside.0, outside.1);
+        assert_fades_out(&opacity_over(&mut rt, "window-glow-clear", 40));
+    }
+
+    #[test]
+    fn drop_glow_fades_in_and_out_with_a_file_drag() {
+        let mut rt = runtime_for_scene(scene_empty, (WINDOW_WIDTH, WINDOW_HEIGHT_COMPACT));
+        opacity_over(&mut rt, "window-glow-drop", 30);
+
+        rt.drag_files(vec!["/tmp/App.AppImage".into()], Some((200.0, 150.0)));
+        assert_fades_in(&opacity_over(&mut rt, "window-glow-drop", 30));
+
+        rt.drag_files_leave();
+        assert_fades_out(&opacity_over(&mut rt, "window-glow-drop", 40));
     }
 
     #[test]

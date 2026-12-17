@@ -277,7 +277,7 @@ impl Compositor<AppState> for InstallyFx {
         // Synchronize compositor-owned smooth heat and one-shot burst clocks from app state.
         {
             let st = &mut f.rt.state;
-            let dragging = st.drag.is_dragging();
+            let dragging = st.drag.is_dragging() && !st.drag.is_outside_window();
             let over_folder = st.drag.is_over_folder();
             let primary_hovered = st.primary_btn_hovered;
 

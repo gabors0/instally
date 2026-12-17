@@ -29,10 +29,21 @@ pub const WINDOW_WIDTH: f32 = 580.0;
 pub const WINDOW_HEIGHT_COMPACT: f32 = 360.0;
 pub const WINDOW_HEIGHT_EXPANDED: f32 = 568.0;
 
+/// What releasing the dragged app icon at the current pointer position would act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropTarget {
+    /// Inside the window but not on the folder: the icon springs back.
+    Stage,
+    /// On the destination folder: installs the app.
+    Folder,
+    /// Past the window's edge: clears the loaded AppImage.
+    OutsideWindow,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DragState {
     Idle,
-    Dragging { over_folder: bool },
+    Dragging { over: DropTarget },
 }
 
 impl DragState {
@@ -41,7 +52,11 @@ impl DragState {
     }
 
     pub fn is_over_folder(self) -> bool {
-        matches!(self, Self::Dragging { over_folder: true })
+        matches!(self, Self::Dragging { over: DropTarget::Folder })
+    }
+
+    pub fn is_outside_window(self) -> bool {
+        matches!(self, Self::Dragging { over: DropTarget::OutsideWindow })
     }
 }
 
@@ -174,6 +189,7 @@ pub struct AppState {
     pub titlebar_layout_override: Option<ButtonLayout>,
     pub install_burst_pending: bool,
     pub install_burst_snapshot: bool,
+    pub window_rect: Option<[f32; 4]>,
     pub folder_rect: Option<[f32; 4]>,
     pub stage_rect: Option<[f32; 4]>,
     pub icon_well_rect: Option<[f32; 4]>,
@@ -215,6 +231,7 @@ impl AppState {
             titlebar_layout_override: None,
             install_burst_pending: false,
             install_burst_snapshot: false,
+            window_rect: None,
             folder_rect: None,
             stage_rect: None,
             icon_well_rect: None,
@@ -422,6 +439,23 @@ impl AppState {
             && point[1] <= y + h + pad
     }
 
+    fn point_outside_window(&self, point: [f32; 2]) -> bool {
+        let Some([x, y, w, h]) = self.window_rect else {
+            return false;
+        };
+        point[0] < x || point[0] > x + w || point[1] < y || point[1] > y + h
+    }
+
+    pub fn drop_target_at(&self, point: [f32; 2]) -> DropTarget {
+        if self.point_outside_window(point) {
+            DropTarget::OutsideWindow
+        } else if self.point_hits_folder(point) {
+            DropTarget::Folder
+        } else {
+            DropTarget::Stage
+        }
+    }
+
     pub fn run_install(&mut self, tx: &mut Tx) {
         if self.editing_target_dir {
             self.commit_target_dir_edit();
@@ -572,12 +606,26 @@ pub fn scene_loaded_dark(s: &mut AppState) {
 
 pub fn scene_dragging(s: &mut AppState) {
     scene_loaded(s);
-    s.drag = DragState::Dragging { over_folder: true };
+    s.drag = DragState::Dragging { over: DropTarget::Folder };
     // Position the lifted app icon hovering cleanly over the highlighted right destination folder
     // so both the lifted app icon and the open industrial Applications folder underneath read clearly.
     s.drag_offset.set([264.0, -22.0]);
     s.drag_scale.set(1.07);
     s.drag_rotation.set(0.045);
+}
+
+pub fn scene_drag_out(s: &mut AppState) {
+    scene_loaded(s);
+    s.drag = DragState::Dragging { over: DropTarget::OutsideWindow };
+    // Icon half past the left edge, as if the pointer just left the window.
+    s.drag_offset.set([-135.0, 12.0]);
+    s.drag_scale.set(1.07);
+    s.drag_rotation.set(-0.045);
+}
+
+pub fn scene_drop_hover(s: &mut AppState) {
+    scene_empty(s);
+    s.os_drop_hover = true;
 }
 
 pub fn scene_customize(s: &mut AppState) {

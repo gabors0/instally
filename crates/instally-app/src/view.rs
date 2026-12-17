@@ -1,8 +1,9 @@
 use instally_core::{ConflictPolicy, format_bytes, is_likely_appimage};
 use rune::tok::motion;
 use rune::{
-    Color, Cursor, Cx, Drag, El, FileDialogOptions, MotionBlur, Phase, ScrollSpec, Shadow,
-    SurfaceFit, TextStyle, Transition, Tx, col, el, icon, row, text, text_input,
+    Color, Cursor, Cx, DecorationMode, Drag, El, FileDialogOptions, MotionBlur, Phase, ScrollSpec,
+    Shadow, Spring, SpringPair, SurfaceFit, TextStyle, Transition, Tx, col, el, icon,
+    row, text, text_input,
 };
 
 use crate::assets::{
@@ -10,7 +11,7 @@ use crate::assets::{
     FOLDER_ICON, FOLDER_SMALL_ICON, PLUS_RETICLE_ICON, WARNING_ICON,
 };
 use crate::fx::{FX_DROP_HALO, FX_FOLDER_GLOW, FX_FOLDER_PULSE, FX_STAGE_GRAIN, fx_slot};
-use crate::state::{AppState, DragState, FOLDER_PRESETS, LoadedApp, Stage};
+use crate::state::{AppState, DragState, DropTarget, FOLDER_PRESETS, LoadedApp, Stage};
 use crate::theme::{Palette, palette};
 use crate::titlebar::unified_titlebar;
 use crate::view_customize::{bottom_utility_bar, customize_drawer};
@@ -389,7 +390,7 @@ fn draggable_app_icon(s: &AppState, app: &LoadedApp, p: Palette) -> El {
         .motion_blur(MotionBlur::auto().with_smooth_shutter(true).with_max_radius(10.0))
         .on_drag(|s: &mut AppState, d: &mut Drag, tx: &mut Tx| match d.phase {
             Phase::Down => {
-                s.drag = DragState::Dragging { over_folder: false };
+                s.drag = DragState::Dragging { over: DropTarget::Stage };
                 s.drag_offset.set([0.0, 0.0]);
                 s.drag_scale.set(1.07);
                 s.drag_rotation.set(0.0);
@@ -400,18 +401,25 @@ fn draggable_app_icon(s: &AppState, app: &LoadedApp, p: Palette) -> El {
                 let tilt = ((d.dx - s.last_drag_dx) * 0.011).clamp(-0.085, 0.085);
                 s.last_drag_dx = d.dx;
                 s.drag_rotation.set(tilt);
-                let over = s.point_hits_folder(d.window_point());
-                let prev_over = s.drag.is_over_folder();
-                if over != prev_over {
-                    s.drag = DragState::Dragging { over_folder: over };
+                let next = DragState::Dragging {
+                    over: s.drop_target_at(d.window_point()),
+                };
+                if next != s.drag {
+                    s.drag = next;
+                    // Rune applies drag moves instantly by default, which would skip the window
+                    // glow and caption transitions.
+                    tx.animated();
                 } else {
                     tx.live_only();
                 }
             }
             Phase::Up => {
-                let drop_on_folder = !d.cancelled()
-                    && (s.drag.is_over_folder() || s.point_hits_folder(d.window_point()));
-                if drop_on_folder {
+                let target = s.drop_target_at(d.window_point());
+                if d.cancelled() {
+                    s.reset_drag();
+                } else if target == DropTarget::OutsideWindow {
+                    s.clear_loaded(tx);
+                } else if target == DropTarget::Folder || s.drag.is_over_folder() {
                     s.run_install(tx);
                 } else {
                     s.reset_drag();
@@ -428,7 +436,8 @@ fn draggable_app_icon(s: &AppState, app: &LoadedApp, p: Palette) -> El {
 }
 
 fn center_arrow(s: &AppState, p: Palette) -> El {
-    let active = s.drag.is_dragging();
+    let clearing = s.drag.is_outside_window();
+    let active = s.drag.is_dragging() && !clearing;
     let over_folder = s.drag.is_over_folder();
     let arrow_color = if active { p.arrow_active } else { p.arrow_idle };
 
@@ -453,7 +462,23 @@ fn center_arrow(s: &AppState, p: Palette) -> El {
                 .child(icon(&CURVED_ARROW_ICON, 72.0).color(arrow_color)),
         );
 
-    if active {
+    if clearing {
+        arrow_col = arrow_col.child(
+            el()
+                .key("release-to-clear-caption")
+                .px(8.0)
+                .py(3.5)
+                .radius(4.0)
+                .fill(p.danger_fill)
+                .border_gradient(1.0, p.accent_rim_top, p.accent_rim_bottom)
+                .transition(Transition::scale(0.92).combined(Transition::opacity()))
+                .child(
+                    text("Release to clear")
+                        .font(TextStyle::new(11.0, 550.0))
+                        .color(Color::WHITE),
+                ),
+        );
+    } else if active {
         arrow_col = arrow_col.child(
             text("Drop to install")
                 .key("arrow-drag-cue")
@@ -467,7 +492,7 @@ fn center_arrow(s: &AppState, p: Palette) -> El {
 }
 
 fn destination_folder_slot(s: &AppState, dark: bool, p: Palette) -> El {
-    let dragging = s.drag.is_dragging();
+    let dragging = s.drag.is_dragging() && !s.drag.is_outside_window();
     let over_folder = s.drag.is_over_folder();
     let dark_f = if dark { 1.0 } else { 0.0 };
     let folder_art = if over_folder {
@@ -827,6 +852,44 @@ fn dmg_stage(s: &AppState, dark: bool, p: Palette) -> El {
         )
 }
 
+/// Corner radius Rune gives the floating Wayland window frame. The glow follows the same contour.
+const WINDOW_CORNER_RADIUS: f32 = 10.0;
+
+fn window_corner_radius(cx: &Cx<AppState>) -> f32 {
+    let square = cx.is_maximized()
+        || cx.is_full_screen()
+        || cx.decoration_mode() == DecorationMode::Server
+        || cx.tiled_edges().is_some_and(|edges| edges.any());
+    if square { 0.0 } else { WINDOW_CORNER_RADIUS }
+}
+
+/// The glow sweeps in from just beyond the window edges, and leaves the same way but quicker.
+const GLOW_OVERSCAN: f32 = 1.12;
+const GLOW_SPRINGS: SpringPair = SpringPair::new(Spring::new(0.55, 0.0), Spring::new(0.35, 0.0));
+
+/// Rim light and inward glow along all four window edges. Mount it last in the root so the title
+/// bar and bottom bar cannot cover it.
+fn window_glow(key: &'static str, color: Color, strength: f32, radius: f32) -> El {
+    let inner_glow = |blur: f32, spread: f32, alpha: f32| Shadow {
+        x: 0.0,
+        y: 0.0,
+        blur,
+        spread,
+        color: color.alpha(alpha * strength),
+        inset: true,
+    };
+    el()
+        .key(key)
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(radius)
+        .border(1.5, color.alpha(0.9))
+        .box_shadow(inner_glow(14.0, 1.0, 0.55))
+        .box_shadow(inner_glow(52.0, 4.0, 0.42))
+        .transition(Transition::scale(GLOW_OVERSCAN).springs(GLOW_SPRINGS))
+        .inert()
+        .a11y_hidden()
+}
+
 pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let dark = s.theme_override.unwrap_or_else(|| cx.system_dark());
     let p = palette(dark);
@@ -836,25 +899,21 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .w_full()
         .h_full()
         .fill(p.canvas)
-        .border(
-            if s.os_drop_hover { 2.0 } else { 0.0 },
-            if s.os_drop_hover {
-                p.accent
-            } else {
-                Color::TRANSPARENT
-            },
-        )
-        .motion(motion::SNAPPY)
+        .on_layout(|s: &mut AppState, rect| s.window_rect = Some(rect))
         .accepts_drag(|_: &AppState, paths| {
             paths
                 .iter()
                 .any(|path| is_likely_appimage(path) || path.extension().is_none())
         })
-        .on_drop_hover(|s: &mut AppState, over, _| {
+        .on_drop_hover(|s: &mut AppState, over, tx: &mut Tx| {
             s.os_drop_hover = over;
+            // The drag belongs to another app, so ask for motion rather than rely on Rune
+            // counting it as this window's input.
+            tx.animated();
         })
-        .on_drop_files(|s: &mut AppState, files, _| {
+        .on_drop_files(|s: &mut AppState, files, tx: &mut Tx| {
             s.os_drop_hover = false;
+            tx.animated();
             if let Some(path) = files
                 .iter()
                 .find(|p| is_likely_appimage(p))
@@ -902,6 +961,24 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     .child(bottom_utility_bar(s, dark, p));
             }
         }
+    }
+
+    // Dark canvases swallow translucent color, so the glow runs a little stronger there.
+    let strength = if dark { 1.0 } else { 0.8 };
+    if s.drag.is_outside_window() {
+        root = root.child(window_glow(
+            "window-glow-clear",
+            p.error,
+            strength,
+            window_corner_radius(cx),
+        ));
+    } else if s.os_drop_hover {
+        root = root.child(window_glow(
+            "window-glow-drop",
+            p.accent,
+            strength,
+            window_corner_radius(cx),
+        ));
     }
 
     root

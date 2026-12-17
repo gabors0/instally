@@ -66,6 +66,8 @@ pub struct Palette {
     pub error_bg: Color,
     pub error_border: Color,
     pub error_text: Color,
+    /// Solid red behind white text.
+    pub danger_fill: Color,
 
     pub shadow_icon: Color,
     pub shadow_lift: Color,
@@ -119,6 +121,7 @@ pub fn palette(dark: bool) -> Palette {
             error_bg: rgb(0xef4444).alpha(0.13),
             error_border: rgb(0xef4444).alpha(0.42),
             error_text: rgb(0xfca5a5),
+            danger_fill: rgb(0xdc2626),
 
             shadow_icon: Color::BLACK.alpha(0.46),
             shadow_lift: Color::BLACK.alpha(0.68),
@@ -170,6 +173,7 @@ pub fn palette(dark: bool) -> Palette {
             error_bg: rgb(0xdc2626).alpha(0.09),
             error_border: rgb(0xdc2626).alpha(0.34),
             error_text: rgb(0x991b1b),
+            danger_fill: rgb(0xdc2626),
 
             shadow_icon: Color::BLACK.alpha(0.17),
             shadow_lift: Color::BLACK.alpha(0.28),
