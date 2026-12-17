@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 use instally_core::{
     AppImageInfo, ConflictPolicy, DesktopEntryOptions, ExtractedIcon, IconFormat, InstallRequest,
     InstallResult, InstallyConfig, check_target_conflict, collapse_tilde, desktop_filename,
-    expand_tilde, host_xdg_data_home, inspect_appimage, install_appimage, launch_installed_app, open_url,
-    load_config, render_desktop_entry, save_config,
+    desktop_slug, expand_tilde, host_xdg_data_home, inspect_appimage, install_appimage,
+    installed_icon_path, launch_installed_app, load_config, open_url, render_desktop_entry,
+    save_config,
 };
 use rune::{Live, Pixels, TextEdit, Tx};
 
@@ -374,12 +375,16 @@ impl AppState {
             Stage::Loaded(app) => {
                 let opts = app.effective_desktop_options(self.create_desktop_entry);
                 let exec_path = self.target_dir.join(&app.info.file_name);
-                let icon_name = app
+                let data_home = host_xdg_data_home();
+                let slug = desktop_slug(&opts);
+                let icon_ref = app
                     .info
                     .icon
                     .as_ref()
-                    .map(|_| instally_core::desktop_slug(&opts));
-                render_desktop_entry(&opts, &exec_path, icon_name.as_deref())
+                    .filter(|i| !i.bytes.is_empty())
+                    .and_then(|icon| installed_icon_path(&data_home, &slug, icon.format))
+                    .map(|p| p.to_string_lossy().into_owned());
+                render_desktop_entry(&opts, &exec_path, icon_ref.as_deref())
             }
             _ => String::new(),
         }
@@ -593,9 +598,7 @@ pub fn scene_installed(s: &mut AppState) {
     let desktop_entry_path = Some(expand_tilde(
         "~/.local/share/applications/obsidian.desktop",
     ));
-    let icon_path = Some(expand_tilde(
-        "~/.local/share/icons/hicolor/scalable/apps/obsidian.svg",
-    ));
+    let icon_path = Some(expand_tilde("~/.local/share/icons/instally/obsidian.svg"));
     s.stage = Stage::Installed(Box::new(InstalledView {
         app_name: "Obsidian".to_string(),
         icon_pixels,

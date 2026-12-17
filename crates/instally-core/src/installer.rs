@@ -220,6 +220,33 @@ fn run_host_cache_tool(program: &str, args: &[&OsStr], warnings: &mut Vec<String
     }
 }
 
+/// Returns the installation path for an extracted icon under `<data_home>/icons/instally/<slug>.<ext>`,
+/// or `None` if `format` is unrecognized (`IconFormat::Other`).
+///
+/// Storing icons in an Instally-owned directory and referencing them by absolute path in the
+/// `.desktop` entry avoids collisions with built-in system/theme icons (such as `orca`, `notes`,
+/// or `terminal`) that would otherwise shadow bare icon names in `hicolor`.
+pub fn installed_icon_path(data_home: &Path, slug: &str, format: IconFormat) -> Option<PathBuf> {
+    let ext = format.extension()?;
+    Some(
+        data_home
+            .join("icons")
+            .join("instally")
+            .join(format!("{slug}.{ext}")),
+    )
+}
+
+fn remove_stale_sibling_icons(data_home: &Path, slug: &str, keep_format: IconFormat) {
+    for fmt in [IconFormat::Svg, IconFormat::Png, IconFormat::Ico] {
+        if fmt == keep_format {
+            continue;
+        }
+        if let Some(stale_path) = installed_icon_path(data_home, slug, fmt) {
+            let _ = fs::remove_file(stale_path);
+        }
+    }
+}
+
 /// Installs an AppImage according to `req`.
 ///
 /// Moves or copies the AppImage into `target_dir`, marks it executable, and optionally installs
@@ -303,51 +330,28 @@ pub fn install_appimage(req: &InstallRequest) -> Result<InstallResult, InstallEr
         let mut icon_ref: Option<String> = None;
 
         if let Some(icon) = req.icon.as_ref().filter(|i| !i.bytes.is_empty()) {
-            let target_icon = match icon.format {
-                IconFormat::Svg => Some((
-                    data_home
-                        .join("icons")
-                        .join("hicolor")
-                        .join("scalable")
-                        .join("apps")
-                        .join(format!("{slug}.svg")),
-                    slug.clone(),
-                )),
-                IconFormat::Png => Some((
-                    data_home
-                        .join("icons")
-                        .join("hicolor")
-                        .join("256x256")
-                        .join("apps")
-                        .join(format!("{slug}.png")),
-                    slug.clone(),
-                )),
-                IconFormat::Ico => {
-                    let p = data_home
-                        .join("icons")
-                        .join("hicolor")
-                        .join("256x256")
-                        .join("apps")
-                        .join(format!("{slug}.ico"));
-                    let full_ref = p.to_string_lossy().into_owned();
-                    Some((p, full_ref))
+            match installed_icon_path(&data_home, &slug, icon.format) {
+                Some(path) => {
+                    if let Some(parent) = path.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    fs::write(&path, &icon.bytes)?;
+                    remove_stale_sibling_icons(&data_home, &slug, icon.format);
+
+                    let abs_icon_path = if path.is_absolute() {
+                        path.clone()
+                    } else {
+                        fs::canonicalize(&path).unwrap_or_else(|_| path.clone())
+                    };
+                    icon_ref = Some(abs_icon_path.to_string_lossy().into_owned());
+                    icon_path = Some(path);
                 }
-                IconFormat::Other => {
+                None => {
                     warnings.push(format!(
                         "skipped installing icon '{}' with unrecognized image format",
                         icon.source_name
                     ));
-                    None
                 }
-            };
-
-            if let Some((path, reference)) = target_icon {
-                if let Some(parent) = path.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                fs::write(&path, &icon.bytes)?;
-                icon_path = Some(path);
-                icon_ref = Some(reference);
             }
         }
 
@@ -365,18 +369,6 @@ pub fn install_appimage(req: &InstallRequest) -> Result<InstallResult, InstallEr
                 &[apps_dir.as_os_str()],
                 &mut warnings,
             );
-            if icon_path.is_some() {
-                let hicolor_dir = data_home.join("icons").join("hicolor");
-                run_host_cache_tool(
-                    "gtk-update-icon-cache",
-                    &[
-                        OsStr::new("-f"),
-                        OsStr::new("-t"),
-                        hicolor_dir.as_os_str(),
-                    ],
-                    &mut warnings,
-                );
-            }
         }
     }
 
@@ -514,10 +506,8 @@ mod tests {
         assert_eq!(mode & 0o111, 0o111, "installed file should be executable");
 
         let icon_path = result.icon_path.expect("SVG icon should be installed");
-        assert_eq!(
-            icon_path,
-            xdg_data.join("icons/hicolor/scalable/apps/obsidian.svg")
-        );
+        let expected_icon_path = xdg_data.join("icons/instally/obsidian.svg");
+        assert_eq!(icon_path, expected_icon_path);
         assert_eq!(fs::read(&icon_path).unwrap(), sample_svg_icon().bytes);
 
         let desktop_path = result
@@ -526,7 +516,7 @@ mod tests {
         assert_eq!(desktop_path, xdg_data.join("applications/obsidian.desktop"));
         let desktop_text = fs::read_to_string(&desktop_path).unwrap();
         assert!(desktop_text.contains("Name=Obsidian\n"));
-        assert!(desktop_text.contains("Icon=obsidian\n"));
+        assert!(desktop_text.contains(&format!("Icon={}\n", expected_icon_path.display())));
         assert!(desktop_text.contains("X-Installed-By=instally\n"));
         assert!(result.warnings.is_empty());
     }
@@ -560,10 +550,102 @@ mod tests {
         assert!(!result.moved);
         assert!(src.exists(), "source should remain on copy");
         assert_eq!(fs::read(&result.installed_path).unwrap(), b"krita-bytes");
-        assert_eq!(
-            result.icon_path,
-            Some(xdg_data.join("icons/hicolor/256x256/apps/krita.png"))
+        let expected_icon = xdg_data.join("icons/instally/krita.png");
+        assert_eq!(result.icon_path, Some(expected_icon.clone()));
+
+        let desktop_text = fs::read_to_string(result.desktop_entry_path.unwrap()).unwrap();
+        assert!(desktop_text.contains(&format!("Icon={}\n", expected_icon.display())));
+    }
+
+    #[test]
+    fn icon_uses_absolute_instally_path_to_avoid_system_theme_collisions() {
+        let tmp = tempdir().unwrap();
+        let src = tmp.path().join("orca-linux.AppImage");
+        let target_dir = tmp.path().join("Applications");
+        let xdg_data = tmp.path().join("xdg-data");
+        fs::write(&src, b"orca-appimage").unwrap();
+
+        let png = ExtractedIcon {
+            bytes: b"\x89PNG\r\n\x1a\norca-ide-icon".to_vec(),
+            format: IconFormat::Png,
+            source_name: "orca-ide.png".to_string(),
+        };
+
+        let req = InstallRequest {
+            source_path: src.clone(),
+            target_dir: target_dir.clone(),
+            target_filename: None,
+            move_file: false,
+            conflict_policy: ConflictPolicy::Overwrite,
+            desktop: sample_desktop("Orca"),
+            icon: Some(png.clone()),
+            xdg_data_home_override: Some(xdg_data.clone()),
+        };
+
+        let result = install_appimage(&req).unwrap();
+        let expected_png = xdg_data.join("icons/instally/orca.png");
+        assert_eq!(result.icon_path, Some(expected_png.clone()));
+        assert_eq!(fs::read(&expected_png).unwrap(), png.bytes);
+        assert!(
+            !xdg_data.join("icons/hicolor").exists(),
+            "should not pollute hicolor icon theme namespace"
         );
+
+        let desktop_path = result.desktop_entry_path.unwrap();
+        let desktop_text = fs::read_to_string(&desktop_path).unwrap();
+        assert!(
+            !desktop_text.contains("Icon=orca\n"),
+            "must not emit bare theme icon name that collides with built-in icons"
+        );
+        assert!(desktop_text.contains(&format!("Icon={}\n", expected_png.display())));
+
+        // Reinstalling with a different icon format cleans up the stale sibling file.
+        let svg_req = InstallRequest {
+            icon: Some(sample_svg_icon()),
+            ..req
+        };
+        let updated = install_appimage(&svg_req).unwrap();
+        let expected_svg = xdg_data.join("icons/instally/orca.svg");
+        assert_eq!(updated.icon_path, Some(expected_svg.clone()));
+        assert!(expected_svg.is_file());
+        assert!(
+            !expected_png.exists(),
+            "stale icon from previous format should be removed on reinstall"
+        );
+        let updated_desktop = fs::read_to_string(updated.desktop_entry_path.unwrap()).unwrap();
+        assert!(updated_desktop.contains(&format!("Icon={}\n", expected_svg.display())));
+    }
+
+    #[test]
+    fn unrecognized_icon_format_warns_and_omits_icon_key() {
+        let tmp = tempdir().unwrap();
+        let src = tmp.path().join("Mystery.AppImage");
+        let target_dir = tmp.path().join("Applications");
+        let xdg_data = tmp.path().join("xdg-data");
+        fs::write(&src, b"mystery-bytes").unwrap();
+
+        let req = InstallRequest {
+            source_path: src,
+            target_dir,
+            target_filename: None,
+            move_file: false,
+            conflict_policy: ConflictPolicy::Overwrite,
+            desktop: sample_desktop("Mystery"),
+            icon: Some(ExtractedIcon {
+                bytes: b"not-an-image".to_vec(),
+                format: IconFormat::Other,
+                source_name: "mystery.bin".to_string(),
+            }),
+            xdg_data_home_override: Some(xdg_data),
+        };
+
+        let result = install_appimage(&req).unwrap();
+        assert!(result.icon_path.is_none());
+        assert_eq!(result.warnings.len(), 1);
+        assert!(result.warnings[0].contains("mystery.bin"));
+
+        let desktop_text = fs::read_to_string(result.desktop_entry_path.unwrap()).unwrap();
+        assert!(!desktop_text.contains("Icon="));
     }
 
     #[test]
