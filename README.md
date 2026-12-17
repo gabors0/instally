@@ -46,7 +46,7 @@ Flatpak (`io.github.gabors0.Instally`) is the recommended way to install Install
 Install directly from the GPG-signed GitHub Pages Flatpak repository (also enables automatic updates via `flatpak update`):
 
 ```bash
-flatpak install --user https://gabors0.github.io/instally/instally.flatpakref
+flatpak install --user https://gs0.me/instally.flatpakref
 ```
 
 Run it from your application menu, via **Open With -> Instally** on any `.AppImage`, or from a terminal:
