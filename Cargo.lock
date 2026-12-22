@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "instally-app"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "instally-core",
  "rune",
@@ -344,7 +344,7 @@ dependencies = [
 
 [[package]]
 name = "instally-core"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "backhand",
  "serde",
