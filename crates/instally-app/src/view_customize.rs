@@ -256,9 +256,18 @@ pub fn bottom_utility_bar(s: &AppState, dark: bool, p: Palette) -> El {
             row()
                 .items_center()
                 .gap(10.0)
+                // .desktop switch and its settings sit together, then the AppImage move/copy mode.
                 .child(desktop_toggle_group(s, desktop_toggle, p))
-                .child(move_copy_segment)
-                .child(entry_btn),
+                .child(entry_btn)
+                .child(
+                    el()
+                        .key("bottom-bar-separator")
+                        .w(1.0)
+                        .h(18.0)
+                        .fill(p.border)
+                        .a11y_hidden(),
+                )
+                .child(move_copy_segment),
         )
         .child(install_btn)
 }
