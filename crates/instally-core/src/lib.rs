@@ -17,7 +17,8 @@ pub use desktop::{
     parse_desktop_entry, render_desktop_entry, slugify,
 };
 pub use installer::{
-    ConflictPolicy, InstallError, InstallRequest, InstallResult, check_target_conflict,
-    format_bytes, install_appimage, installed_icon_path, launch_installed_app, open_url,
-    validate_target_dir,
+    ConflictPolicy, DesktopEntryConflict, InstallError, InstallRequest, InstallResult,
+    check_desktop_entry_conflict, check_target_conflict, format_bytes, install_appimage,
+    installed_icon_path, launch_installed_app, open_url, planned_install_path,
+    resolve_desktop_slug, validate_target_dir,
 };

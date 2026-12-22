@@ -42,7 +42,10 @@ pub struct ParsedDesktopEntry {
     pub startup_wm_class: Option<String>,
     pub mime_types: Vec<String>,
     pub exec: Option<String>,
+    pub try_exec: Option<String>,
     pub entry_type: Option<String>,
+    /// Value of the `X-Installed-By` key (`"instally"` for entries Instally wrote).
+    pub installed_by: Option<String>,
 }
 
 /// Converts an application name into a lowercase ASCII `[a-z0-9-]` slug,
@@ -364,6 +367,12 @@ pub fn parse_desktop_entry(contents: &str) -> ParsedDesktopEntry {
             "Type" if !is_localized && !val.is_empty() => {
                 parsed.entry_type = Some(val.to_string());
             }
+            "TryExec" if !is_localized && !val.is_empty() => {
+                parsed.try_exec = Some(unescape_desktop_string(val));
+            }
+            "X-Installed-By" if !is_localized && !val.is_empty() => {
+                parsed.installed_by = Some(val.to_string());
+            }
             _ => {}
         }
     }
@@ -462,6 +471,11 @@ mod tests {
         assert_eq!(parsed.startup_wm_class.as_deref(), Some("obsidian"));
         assert_eq!(parsed.mime_types, vec!["x-scheme-handler/obsidian"]);
         assert_eq!(parsed.entry_type.as_deref(), Some("Application"));
+        assert_eq!(
+            parsed.try_exec.as_deref(),
+            Some("/home/alice/My Apps/Obsidian.AppImage")
+        );
+        assert_eq!(parsed.installed_by.as_deref(), Some("instally"));
     }
 
     #[test]

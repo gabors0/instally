@@ -339,6 +339,7 @@ dependencies = [
  "instally-core",
  "rune",
  "rune-fx",
+ "tempfile",
 ]
 
 [[package]]

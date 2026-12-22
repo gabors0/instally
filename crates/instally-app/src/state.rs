@@ -1,11 +1,12 @@
 use std::path::{Path, PathBuf};
 
 use instally_core::{
-    AppImageInfo, ConflictPolicy, DesktopEntryOptions, ExtractedIcon, IconFormat, InstallRequest,
-    InstallResult, InstallyConfig, check_target_conflict, collapse_tilde, desktop_filename,
-    desktop_slug, expand_tilde, host_xdg_data_home, inspect_appimage, install_appimage,
-    installed_icon_path, launch_installed_app, load_config, open_url, render_desktop_entry,
-    save_config, validate_target_dir,
+    AppImageInfo, ConflictPolicy, DesktopEntryConflict, DesktopEntryOptions, ExtractedIcon,
+    IconFormat, InstallRequest, InstallResult, InstallyConfig, check_desktop_entry_conflict,
+    check_target_conflict, collapse_tilde, desktop_slug, expand_tilde, host_xdg_data_home,
+    inspect_appimage, install_appimage, installed_icon_path, launch_installed_app, load_config,
+    open_url, planned_install_path, render_desktop_entry, resolve_desktop_slug, save_config,
+    validate_target_dir,
 };
 use rune::{Live, Pixels, TextEdit, Tx};
 
@@ -150,6 +151,16 @@ impl LoadedApp {
     }
 }
 
+/// Where an install will write, given the current conflict policies.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlannedPaths {
+    pub exec_path: PathBuf,
+    /// Slug from the entry Name; `slug` is only valid while the Name still yields this.
+    base_slug: String,
+    /// Slug the `.desktop` entry and icon get (`<slug>-N` with Keep both).
+    slug: String,
+}
+
 pub struct InstalledView {
     pub app_name: String,
     pub icon_pixels: Option<Pixels>,
@@ -173,6 +184,13 @@ pub struct AppState {
     pub move_file: bool,
     pub conflict_policy: ConflictPolicy,
     pub has_conflict: bool,
+    /// Existing `.desktop` file the install would replace; refreshed with `has_conflict`.
+    pub desktop_conflict: DesktopEntryConflict,
+    pub desktop_conflict_policy: ConflictPolicy,
+    /// XDG data home for `.desktop` and icon files; `None` uses the host's (tests override it).
+    pub data_home_override: Option<PathBuf>,
+    /// Destinations worked out by `refresh_conflict`, so building the view never hits the disk.
+    pub planned: Option<PlannedPaths>,
     pub customize_open: bool,
     pub show_raw_desktop: bool,
     pub os_drop_hover: bool,
@@ -216,6 +234,11 @@ impl AppState {
             move_file,
             conflict_policy: ConflictPolicy::Overwrite,
             has_conflict: false,
+            desktop_conflict: DesktopEntryConflict::None,
+            // Keep an existing launcher unless the user opts into replacing it.
+            desktop_conflict_policy: ConflictPolicy::KeepBoth,
+            data_home_override: None,
+            planned: None,
             customize_open: false,
             show_raw_desktop: false,
             os_drop_hover: false,
@@ -270,7 +293,7 @@ impl AppState {
     pub fn clear_loaded(&mut self, tx: &mut Tx) {
         self.reset_drag();
         self.stage = Stage::Empty;
-        self.has_conflict = false;
+        self.refresh_conflict();
         self.customize_open = false;
         self.show_raw_desktop = false;
         self.editing_target_dir = false;
@@ -344,15 +367,86 @@ impl AppState {
         }
     }
 
+    /// Re-checks both the AppImage and the `.desktop` destinations. Call after anything that
+    /// changes where the install writes: loading/clearing, folder, entry name, toggles, policies.
     pub fn refresh_conflict(&mut self) {
-        self.has_conflict = match &self.stage {
-            Stage::Loaded(app) => check_target_conflict(
-                &self.target_dir,
-                &app.info.file_name,
-                &app.info.source_path,
-            ),
-            _ => false,
+        let Stage::Loaded(app) = &self.stage else {
+            self.has_conflict = false;
+            self.desktop_conflict = DesktopEntryConflict::None;
+            self.planned = None;
+            return;
         };
+        let data_home = self.data_home();
+        let opts = app.effective_desktop_options(self.create_desktop_entry);
+        let exec_path = planned_install_path(
+            &self.target_dir,
+            &app.info.file_name,
+            &app.info.source_path,
+            self.conflict_policy,
+        );
+        let base_slug = desktop_slug(&opts);
+        let slug = resolve_desktop_slug(&data_home, &opts, &exec_path, self.desktop_conflict_policy)
+            .unwrap_or_else(|_| base_slug.clone());
+
+        self.has_conflict =
+            check_target_conflict(&self.target_dir, &app.info.file_name, &app.info.source_path);
+        self.desktop_conflict = check_desktop_entry_conflict(&data_home, &opts, &exec_path);
+        self.planned = Some(PlannedPaths {
+            exec_path,
+            base_slug,
+            slug,
+        });
+    }
+
+    pub fn data_home(&self) -> PathBuf {
+        self.data_home_override
+            .clone()
+            .unwrap_or_else(host_xdg_data_home)
+    }
+
+    /// Where the AppImage will land, honoring the AppImage conflict policy.
+    fn planned_exec_path(&self, app: &LoadedApp) -> PathBuf {
+        match &self.planned {
+            Some(planned) => planned.exec_path.clone(),
+            None => self.target_dir.join(&app.info.file_name),
+        }
+    }
+
+    /// Slug the `.desktop` entry and icon will be written under (`<slug>-N` for Keep both).
+    fn planned_desktop_slug(&self, opts: &DesktopEntryOptions) -> String {
+        let base = desktop_slug(opts);
+        match &self.planned {
+            Some(planned) if planned.base_slug == base => planned.slug.clone(),
+            _ => base,
+        }
+    }
+
+    pub fn toggle_desktop_entry(&mut self) {
+        self.create_desktop_entry = !self.create_desktop_entry;
+        self.refresh_conflict();
+    }
+
+    pub fn toggle_conflict_policy(&mut self) {
+        self.conflict_policy = toggled_policy(self.conflict_policy);
+        // The AppImage path changes with Keep both, which decides whether an existing
+        // Instally entry is this app's own (a reinstall) or another app's.
+        self.refresh_conflict();
+    }
+
+    pub fn toggle_desktop_conflict_policy(&mut self) {
+        self.desktop_conflict_policy = toggled_policy(self.desktop_conflict_policy);
+        self.refresh_conflict();
+    }
+
+    /// File name of the existing entry the desktop conflict pill refers to.
+    pub fn desktop_conflict_filename(&self) -> Option<String> {
+        match &self.stage {
+            Stage::Loaded(app) if self.desktop_conflict.is_conflict() => {
+                let opts = app.effective_desktop_options(self.create_desktop_entry);
+                Some(format!("{}.desktop", desktop_slug(&opts)))
+            }
+            _ => None,
+        }
     }
 
     pub fn toggle_category(&mut self, category: &str) {
@@ -382,14 +476,17 @@ impl AppState {
     }
 
     pub fn desktop_preview_path(&self) -> String {
-        let filename = match &self.stage {
+        let slug = match &self.stage {
             Stage::Loaded(app) => {
                 let opts = app.effective_desktop_options(self.create_desktop_entry);
-                desktop_filename(&opts)
+                self.planned_desktop_slug(&opts)
             }
-            _ => "appimage.desktop".to_string(),
+            _ => "appimage".to_string(),
         };
-        let path = host_xdg_data_home().join("applications").join(filename);
+        let path = self
+            .data_home()
+            .join("applications")
+            .join(format!("{slug}.desktop"));
         collapse_tilde(&path)
     }
 
@@ -397,9 +494,9 @@ impl AppState {
         match &self.stage {
             Stage::Loaded(app) => {
                 let opts = app.effective_desktop_options(self.create_desktop_entry);
-                let exec_path = self.target_dir.join(&app.info.file_name);
-                let data_home = host_xdg_data_home();
-                let slug = desktop_slug(&opts);
+                let exec_path = self.planned_exec_path(app);
+                let data_home = self.data_home();
+                let slug = self.planned_desktop_slug(&opts);
                 let icon_ref = app
                     .info
                     .icon
@@ -476,9 +573,10 @@ impl AppState {
                     target_filename: Some(app.info.file_name.clone()),
                     move_file: self.move_file,
                     conflict_policy: self.conflict_policy,
+                    desktop_conflict_policy: self.desktop_conflict_policy,
                     desktop,
                     icon: app.info.icon.clone(),
-                    xdg_data_home_override: None,
+                    xdg_data_home_override: self.data_home_override.clone(),
                 };
                 (req, app_name, app.icon_pixels.clone())
             }
@@ -500,6 +598,7 @@ impl AppState {
                     icon_pixels,
                     result,
                 }));
+                self.refresh_conflict();
                 self.sync_window_height(tx);
             }
             Err(err) => {
@@ -549,6 +648,13 @@ impl AppState {
     }
 }
 
+fn toggled_policy(policy: ConflictPolicy) -> ConflictPolicy {
+    match policy {
+        ConflictPolicy::Overwrite => ConflictPolicy::KeepBoth,
+        _ => ConflictPolicy::Overwrite,
+    }
+}
+
 /// Builds a rich, deterministic sample `AppImageInfo` (`Obsidian`, 112.4 MB) for `--scene` snapshots.
 pub fn sample_obsidian_info() -> AppImageInfo {
     AppImageInfo {
@@ -583,6 +689,10 @@ pub fn scene_empty(s: &mut AppState) {
     s.show_raw_desktop = false;
     s.os_drop_hover = false;
     s.has_conflict = false;
+    s.desktop_conflict = DesktopEntryConflict::None;
+    s.planned = None;
+    s.conflict_policy = ConflictPolicy::Overwrite;
+    s.desktop_conflict_policy = ConflictPolicy::KeepBoth;
     s.primary_btn_hovered = false;
     s.window_focused = true;
     s.hovered_titlebar_btn = None;
@@ -642,6 +752,14 @@ pub fn scene_customize(s: &mut AppState) {
     if let Stage::Loaded(app) = &mut s.stage {
         app.extra_args_edit = TextEdit::new("--ozone-platform=wayland");
     }
+}
+
+/// Loaded app whose AppImage and `.desktop` entry both already exist (set directly so the
+/// snapshot does not depend on the machine's real files).
+pub fn scene_desktop_conflict(s: &mut AppState) {
+    scene_loaded(s);
+    s.has_conflict = true;
+    s.desktop_conflict = DesktopEntryConflict::Foreign;
 }
 
 pub fn scene_installed(s: &mut AppState) {

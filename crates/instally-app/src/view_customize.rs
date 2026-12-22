@@ -1,3 +1,4 @@
+use instally_core::{ConflictPolicy, DesktopEntryConflict};
 use rune::tok::motion;
 use rune::{
     Color, Cursor, El, TextEdit, TextStyle, Transition, Tx, col, el, icon, row, text, text_input,
@@ -65,9 +66,7 @@ pub fn bottom_utility_bar(s: &AppState, dark: bool, p: Palette) -> El {
         true,
         s.create_desktop_entry,
         p,
-        |s: &mut AppState, _| {
-            s.create_desktop_entry = !s.create_desktop_entry;
-        },
+        |s: &mut AppState, _| s.toggle_desktop_entry(),
     );
 
     let seg_btn = |key: &'static str, title: &'static str, active: bool, set_move: bool| {
@@ -257,11 +256,66 @@ pub fn bottom_utility_bar(s: &AppState, dark: bool, p: Palette) -> El {
             row()
                 .items_center()
                 .gap(10.0)
-                .child(desktop_toggle)
+                .child(desktop_toggle_group(s, desktop_toggle, p))
                 .child(move_copy_segment)
                 .child(entry_btn),
         )
         .child(install_btn)
+}
+
+/// The `.desktop` switch, followed by a warning pill when the entry file already exists.
+/// Pressing the pill flips between overwriting that entry and installing alongside it.
+fn desktop_toggle_group(s: &AppState, desktop_toggle: El, p: Palette) -> El {
+    let group = row()
+        .key("desktop-toggle-group")
+        .items_center()
+        .gap(6.0)
+        .child(desktop_toggle);
+    let Some(existing) = s.desktop_conflict_filename() else {
+        return group;
+    };
+
+    let overwrite = s.desktop_conflict_policy == ConflictPolicy::Overwrite;
+    let foreign = s.desktop_conflict == DesktopEntryConflict::Foreign;
+    let owner = if foreign {
+        "not created by Instally"
+    } else {
+        "installed by Instally for another AppImage"
+    };
+    let action = if overwrite {
+        "will be overwritten"
+    } else {
+        "will be kept, installing alongside it"
+    };
+    let label =
+        format!("{existing} already exists ({owner}) and {action}. Toggle overwrite or keep both");
+    let title = if overwrite {
+        "Exists · Overwrite"
+    } else {
+        "Exists · Keep both"
+    };
+
+    group.child(
+        row()
+            .key("desktop-conflict-pill")
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .items_center()
+            .px(6.0)
+            .py(2.0)
+            .radius(4.0)
+            .fill(p.warning_bg)
+            .border(1.0, p.warning_border)
+            .on_press(|s: &mut AppState| s.toggle_desktop_conflict_policy())
+            .child(
+                text(title)
+                    .key("desktop-conflict-text")
+                    .font(TextStyle::new(10.5, 550.0))
+                    .color(p.warning_text),
+            ),
+    )
 }
 
 fn section_label(label_text: &'static str, p: Palette) -> El {
@@ -270,7 +324,8 @@ fn section_label(label_text: &'static str, p: Palette) -> El {
         .color(p.text_muted)
 }
 
-fn form_field(
+/// A single-line drawer text input; wrap it with [`labeled_field`].
+fn form_input(
     key: &'static str,
     label_text: &'static str,
     placeholder_text: &'static str,
@@ -285,7 +340,7 @@ fn form_field(
         TextStyle::new(12.0, 450.0)
     };
 
-    let field = text_input(edit, input_style)
+    text_input(edit, input_style)
         .key(key)
         .label(label_text)
         .single_line()
@@ -297,8 +352,10 @@ fn form_field(
         .radius(5.0)
         .fill(p.input_bg)
         .border(1.0, p.border)
-        .on_edit_opt(lens);
+        .on_edit_opt(lens)
+}
 
+fn labeled_field(label_text: &'static str, p: Palette, field: El) -> El {
     col()
         .grow(1.0)
         .min_w(0.0)
@@ -309,7 +366,7 @@ fn form_field(
 
 /// Full-width flat recessed drawer between the stage and the bottom utility bar.
 pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
-    let name_field = form_field(
+    let name_input = form_input(
         "input-entry-name",
         "Name",
         "Application name",
@@ -320,9 +377,12 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
             Stage::Loaded(a) => Some(&mut a.name_edit),
             _ => None,
         },
-    );
+    )
+    // The entry Name decides the .desktop filename, so re-check for an existing one.
+    .on_input_change(|s: &mut AppState, _: &mut Tx| s.refresh_conflict());
+    let name_field = labeled_field("Name", p, name_input);
 
-    let comment_field = form_field(
+    let comment_input = form_input(
         "input-entry-comment",
         "Comment",
         "Short description",
@@ -334,8 +394,9 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
             _ => None,
         },
     );
+    let comment_field = labeled_field("Comment", p, comment_input);
 
-    let extra_args_field = form_field(
+    let extra_args_input = form_input(
         "input-extra-args",
         "Extra args",
         "e.g. --ozone-platform=wayland",
@@ -347,6 +408,7 @@ pub fn customize_drawer(s: &AppState, app: &LoadedApp, p: Palette) -> El {
             _ => None,
         },
     );
+    let extra_args_field = labeled_field("Extra args", p, extra_args_input);
 
     let terminal_toggle = col()
         .gap(4.0)

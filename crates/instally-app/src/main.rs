@@ -13,8 +13,9 @@ use rune::{App, AppSpec, ColorScheme, Titlebar};
 
 use crate::fx::InstallyFx;
 use crate::state::{
-    AppState, WINDOW_HEIGHT_COMPACT, WINDOW_WIDTH, scene_customize, scene_drag_out, scene_dragging,
-    scene_drop_hover, scene_empty, scene_installed, scene_loaded, scene_loaded_dark,
+    AppState, WINDOW_HEIGHT_COMPACT, WINDOW_WIDTH, scene_customize, scene_desktop_conflict,
+    scene_drag_out, scene_dragging, scene_drop_hover, scene_empty, scene_installed, scene_loaded,
+    scene_loaded_dark,
 };
 use crate::titlebar::TITLEBAR_HEIGHT;
 use crate::view::view;
@@ -30,6 +31,7 @@ fn main() {
             ("drag-out", scene_drag_out),
             ("drop-hover", scene_drop_hover),
             ("customize", scene_customize),
+            ("desktop-conflict", scene_desktop_conflict),
             ("installed", scene_installed),
         ],
         ..AppSpec::new(
@@ -480,6 +482,148 @@ mod tests {
             assert!(rt.find("brand-title").is_some());
             assert!(rt.find("link-github").is_none());
         }
+    }
+
+    /// Loaded sample app installing into `tmp`, with a user-made `obsidian.desktop` already
+    /// in `tmp`'s XDG data home and a real AppImage file to install from.
+    fn runtime_with_existing_launcher(tmp: &std::path::Path) -> Runtime<AppState> {
+        let data_home = tmp.join("xdg-data");
+        let apps = data_home.join("applications");
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(
+            apps.join("obsidian.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Obsidian\nExec=obsidian\n",
+        )
+        .unwrap();
+        let src = tmp.join("Downloads").join("Obsidian-1.7.7.AppImage");
+        std::fs::create_dir_all(src.parent().unwrap()).unwrap();
+        std::fs::write(&src, b"appimage").unwrap();
+
+        let mut s = AppState::new();
+        scene_loaded(&mut s);
+        s.data_home_override = Some(data_home);
+        s.target_dir = tmp.join("Applications");
+        if let crate::state::Stage::Loaded(app) = &mut s.stage {
+            app.info.source_path = src;
+        }
+        s.refresh_conflict();
+        let mut rt = Runtime::new(s, view, (WINDOW_WIDTH, WINDOW_HEIGHT_COMPACT), Env::new(false, 2.0));
+        rt.frame(0.0);
+        rt
+    }
+
+    fn click(rt: &mut Runtime<AppState>, key: &str, t: f64) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} must be shown"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(t);
+    }
+
+    fn pill_label(rt: &Runtime<AppState>) -> Option<String> {
+        rt.accessibility_tree()
+            .nodes
+            .iter()
+            .find(|(_, n)| n.author_id() == Some("desktop-conflict-pill"))
+            .and_then(|(_, n)| n.label().map(str::to_owned))
+    }
+
+    #[test]
+    fn desktop_conflict_pill_follows_toggle_policy_and_clear() {
+        use instally_core::{ConflictPolicy, DesktopEntryConflict};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let mut rt = runtime_with_existing_launcher(tmp.path());
+        assert_eq!(rt.state.desktop_conflict, DesktopEntryConflict::Foreign);
+        let label = pill_label(&rt).expect("pill must show for an existing launcher");
+        assert!(label.contains("obsidian.desktop"), "{label}");
+        assert!(label.contains("not created by Instally"), "{label}");
+        // Keeping the existing launcher is the default.
+        assert_eq!(rt.state.desktop_conflict_policy, ConflictPolicy::KeepBoth);
+        assert!(label.contains("will be kept"), "{label}");
+        assert!(rt.state.desktop_preview_path().ends_with("/obsidian-2.desktop"));
+
+        click(&mut rt, "desktop-conflict-pill", 1.0 / 60.0);
+        assert_eq!(rt.state.desktop_conflict_policy, ConflictPolicy::Overwrite);
+        assert!(pill_label(&rt).unwrap().contains("will be overwritten"));
+        assert!(rt.state.desktop_preview_path().ends_with("/obsidian.desktop"));
+
+        click(&mut rt, "toggle-desktop-entry", 2.0 / 60.0);
+        assert!(!rt.state.create_desktop_entry);
+        assert!(rt.find("desktop-conflict-pill").is_none(), "no entry, no conflict");
+
+        click(&mut rt, "toggle-desktop-entry", 3.0 / 60.0);
+        assert!(rt.find("desktop-conflict-pill").is_some());
+
+        rt.update(|s, tx| s.clear_loaded(tx));
+        rt.frame(4.0 / 60.0);
+        assert_eq!(rt.state.desktop_conflict, DesktopEntryConflict::None);
+        assert!(rt.find("desktop-conflict-pill").is_none());
+    }
+
+    #[test]
+    fn editing_entry_name_rechecks_desktop_conflict_live() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut rt = runtime_with_existing_launcher(tmp.path());
+        rt.update(|s, tx| {
+            s.toggle_customize(tx);
+            if let crate::state::Stage::Loaded(app) = &mut s.stage {
+                app.name_edit = rune::TextEdit::new("");
+            }
+        });
+        rt.frame(1.0 / 60.0);
+        // An empty Name falls back to the AppImage's own name, so the conflict remains.
+        assert!(rt.find("desktop-conflict-pill").is_some());
+
+        click(&mut rt, "input-entry-name", 2.0 / 60.0);
+        rt.paste("Obsidian Notes");
+        rt.frame(3.0 / 60.0);
+        assert!(!rt.state.desktop_conflict.is_conflict());
+        assert!(rt.find("desktop-conflict-pill").is_none());
+        assert!(rt.state.desktop_preview_path().ends_with("/obsidian-notes.desktop"));
+    }
+
+    #[test]
+    fn keep_both_install_leaves_existing_launcher_untouched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut rt = runtime_with_existing_launcher(tmp.path());
+        let apps = tmp.path().join("xdg-data").join("applications");
+        let original = std::fs::read_to_string(apps.join("obsidian.desktop")).unwrap();
+
+        // Keep both is the default, so installing straight away must not replace the launcher.
+        click(&mut rt, "btn-install", 1.0 / 60.0);
+        let crate::state::Stage::Installed(installed) = &rt.state.stage else {
+            panic!("install must succeed: {:?}", rt.state.error_banner);
+        };
+        assert_eq!(
+            installed.result.desktop_entry_path,
+            Some(apps.join("obsidian-2.desktop"))
+        );
+        assert_eq!(std::fs::read_to_string(apps.join("obsidian.desktop")).unwrap(), original);
+        assert!(!rt.state.desktop_conflict.is_conflict());
+    }
+
+    #[test]
+    fn desktop_conflict_pill_names_instally_owned_entries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut rt = runtime_with_existing_launcher(tmp.path());
+        let apps = tmp.path().join("xdg-data").join("applications");
+        let opts = instally_core::DesktopEntryOptions {
+            name: "Obsidian".into(),
+            ..Default::default()
+        };
+        let other = tmp.path().join("Old").join("Obsidian-1.0.AppImage");
+        std::fs::write(
+            apps.join("obsidian.desktop"),
+            instally_core::render_desktop_entry(&opts, &other, None),
+        )
+        .unwrap();
+        rt.update(|s, _| s.refresh_conflict());
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.desktop_conflict,
+            instally_core::DesktopEntryConflict::Instally
+        );
+        assert!(pill_label(&rt).unwrap().contains("installed by Instally for another AppImage"));
     }
 
     #[test]

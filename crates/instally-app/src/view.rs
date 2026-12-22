@@ -772,12 +772,7 @@ fn destination_folder_slot(s: &AppState, dark: bool, p: Palette) -> El {
                     .radius(4.0)
                     .fill(p.warning_bg)
                     .border(1.0, p.warning_border)
-                    .on_press(|s: &mut AppState| {
-                        s.conflict_policy = match s.conflict_policy {
-                            ConflictPolicy::Overwrite => ConflictPolicy::KeepBoth,
-                            _ => ConflictPolicy::Overwrite,
-                        };
-                    })
+                    .on_press(|s: &mut AppState| s.toggle_conflict_policy())
                     .child(
                         text(if overwrite {
                             "Exists · Overwrite"

@@ -9,7 +9,9 @@ use thiserror::Error;
 
 use crate::appimage::{ExtractedIcon, IconFormat};
 use crate::config::{expand_tilde, host_xdg_data_home, is_flatpak};
-use crate::desktop::{DesktopEntryOptions, desktop_filename, desktop_slug, render_desktop_entry};
+use crate::desktop::{
+    DesktopEntryOptions, desktop_slug, parse_desktop_entry, render_desktop_entry,
+};
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -22,6 +24,8 @@ pub enum InstallError {
     SourceNotAFile(PathBuf),
     #[error("target file already exists: {0}")]
     TargetAlreadyExists(PathBuf),
+    #[error("desktop entry already exists: {0}")]
+    DesktopEntryAlreadyExists(PathBuf),
     #[error("invalid target filename: {0}")]
     InvalidTargetFilename(String),
     #[error(
@@ -53,6 +57,9 @@ pub struct InstallRequest {
     pub target_filename: Option<String>,
     pub move_file: bool,
     pub conflict_policy: ConflictPolicy,
+    /// How to handle an existing `.desktop` file that is not this AppImage's own entry.
+    /// `KeepBoth` installs the entry (and its icon) under a unique `<slug>-N` name.
+    pub desktop_conflict_policy: ConflictPolicy,
     pub desktop: DesktopEntryOptions,
     pub icon: Option<ExtractedIcon>,
     pub xdg_data_home_override: Option<PathBuf>,
@@ -78,6 +85,129 @@ pub fn check_target_conflict(target_dir: &Path, filename: &str, source_path: &Pa
     }
 
     !is_same_file(source_path, &dest)
+}
+
+/// Returns where `install_appimage` would place the AppImage for `policy`, without touching
+/// the filesystem. `FailIfExists` reports the colliding path itself.
+pub fn planned_install_path(
+    target_dir: &Path,
+    filename: &str,
+    source_path: &Path,
+    policy: ConflictPolicy,
+) -> PathBuf {
+    let expanded_dir = expand_tilde(&target_dir.to_string_lossy());
+    let dest = expanded_dir.join(filename);
+    if policy == ConflictPolicy::KeepBoth
+        && check_target_conflict(&expanded_dir, filename, source_path)
+    {
+        return next_available_path(&expanded_dir, filename);
+    }
+    dest
+}
+
+/// What already occupies the `.desktop` path an install would write to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DesktopEntryConflict {
+    /// Nothing there, or Instally's own entry for this exact AppImage path (a reinstall).
+    #[default]
+    None,
+    /// An entry Instally wrote earlier for a different AppImage.
+    Instally,
+    /// An entry written by the user or another application.
+    Foreign,
+}
+
+impl DesktopEntryConflict {
+    pub fn is_conflict(self) -> bool {
+        self != Self::None
+    }
+}
+
+/// Classifies the existing `.desktop` file (if any) that installing `opts` into `data_home`
+/// would replace. `exec_path` is where the AppImage will live; Instally's own entry pointing
+/// at that same path is a plain reinstall and not reported as a conflict.
+pub fn check_desktop_entry_conflict(
+    data_home: &Path,
+    opts: &DesktopEntryOptions,
+    exec_path: &Path,
+) -> DesktopEntryConflict {
+    if !opts.enabled {
+        return DesktopEntryConflict::None;
+    }
+    let apps_dir = data_home.join("applications");
+    classify_desktop_file(
+        &apps_dir.join(format!("{}.desktop", desktop_slug(opts))),
+        exec_path,
+    )
+}
+
+fn classify_desktop_file(path: &Path, exec_path: &Path) -> DesktopEntryConflict {
+    if path.symlink_metadata().is_err() {
+        return DesktopEntryConflict::None;
+    }
+    let Ok(contents) = fs::read_to_string(path) else {
+        return DesktopEntryConflict::Foreign;
+    };
+    let parsed = parse_desktop_entry(&contents);
+    if parsed.installed_by.as_deref().map(str::trim) != Some("instally") {
+        return DesktopEntryConflict::Foreign;
+    }
+    let same_target = parsed.try_exec.as_deref().is_some_and(|existing| {
+        let existing = Path::new(existing);
+        existing == exec_path
+            || normalize_exec_path(existing) == normalize_exec_path(exec_path)
+            || is_same_file(existing, exec_path)
+    });
+    if same_target {
+        DesktopEntryConflict::None
+    } else {
+        DesktopEntryConflict::Instally
+    }
+}
+
+/// Canonicalizes `path`, or just its parent directory when the file does not exist yet.
+fn normalize_exec_path(path: &Path) -> PathBuf {
+    if let Ok(canonical) = fs::canonicalize(path) {
+        return canonical;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => fs::canonicalize(parent)
+            .map(|dir| dir.join(name))
+            .unwrap_or_else(|_| path.to_path_buf()),
+        _ => path.to_path_buf(),
+    }
+}
+
+/// Returns the slug the `.desktop` entry and its icon are installed under for `policy`:
+/// the plain slug unless a conflicting entry exists and `policy` is `KeepBoth`, in which case
+/// the first free `<slug>-N`. `FailIfExists` errors on a conflicting entry.
+pub fn resolve_desktop_slug(
+    data_home: &Path,
+    opts: &DesktopEntryOptions,
+    exec_path: &Path,
+    policy: ConflictPolicy,
+) -> Result<String, InstallError> {
+    let slug = desktop_slug(opts);
+    let apps_dir = data_home.join("applications");
+    let path = apps_dir.join(format!("{slug}.desktop"));
+    if !classify_desktop_file(&path, exec_path).is_conflict() {
+        return Ok(slug);
+    }
+    match policy {
+        ConflictPolicy::Overwrite => Ok(slug),
+        ConflictPolicy::FailIfExists => Err(InstallError::DesktopEntryAlreadyExists(path)),
+        ConflictPolicy::KeepBoth => {
+            let mut n: u32 = 2;
+            loop {
+                let candidate = format!("{slug}-{n}");
+                let candidate_path = apps_dir.join(format!("{candidate}.desktop"));
+                if !classify_desktop_file(&candidate_path, exec_path).is_conflict() {
+                    return Ok(candidate);
+                }
+                n += 1;
+            }
+        }
+    }
 }
 
 fn is_same_file(a: &Path, b: &Path) -> bool {
@@ -548,7 +678,13 @@ pub fn install_appimage(req: &InstallRequest) -> Result<InstallResult, InstallEr
             .xdg_data_home_override
             .clone()
             .unwrap_or_else(host_xdg_data_home);
-        let slug = desktop_slug(&req.desktop);
+        let abs_exec_path = fs::canonicalize(&dest_path).unwrap_or_else(|_| dest_path.clone());
+        let slug = resolve_desktop_slug(
+            &data_home,
+            &req.desktop,
+            &abs_exec_path,
+            req.desktop_conflict_policy,
+        )?;
         let mut icon_ref: Option<String> = None;
 
         if let Some(icon) = req.icon.as_ref().filter(|i| !i.bytes.is_empty()) {
@@ -579,8 +715,7 @@ pub fn install_appimage(req: &InstallRequest) -> Result<InstallResult, InstallEr
 
         let apps_dir = data_home.join("applications");
         fs::create_dir_all(&apps_dir)?;
-        let desktop_file_path = apps_dir.join(desktop_filename(&req.desktop));
-        let abs_exec_path = fs::canonicalize(&dest_path).unwrap_or_else(|_| dest_path.clone());
+        let desktop_file_path = apps_dir.join(format!("{slug}.desktop"));
         let rendered = render_desktop_entry(&req.desktop, &abs_exec_path, icon_ref.as_deref());
         fs::write(&desktop_file_path, rendered)?;
         desktop_entry_path = Some(desktop_file_path);
@@ -713,6 +848,7 @@ mod tests {
             target_filename: None,
             move_file: true,
             conflict_policy: ConflictPolicy::FailIfExists,
+            desktop_conflict_policy: ConflictPolicy::Overwrite,
             desktop: sample_desktop("Obsidian"),
             icon: Some(sample_svg_icon()),
             xdg_data_home_override: Some(xdg_data.clone()),
@@ -763,6 +899,7 @@ mod tests {
             target_filename: None,
             move_file: false,
             conflict_policy: ConflictPolicy::Overwrite,
+            desktop_conflict_policy: ConflictPolicy::Overwrite,
             desktop: sample_desktop("Krita"),
             icon: Some(png.clone()),
             xdg_data_home_override: Some(xdg_data.clone()),
@@ -799,6 +936,7 @@ mod tests {
             target_filename: None,
             move_file: false,
             conflict_policy: ConflictPolicy::Overwrite,
+            desktop_conflict_policy: ConflictPolicy::Overwrite,
             desktop: sample_desktop("Orca"),
             icon: Some(png.clone()),
             xdg_data_home_override: Some(xdg_data.clone()),
@@ -852,6 +990,7 @@ mod tests {
             target_filename: None,
             move_file: false,
             conflict_policy: ConflictPolicy::Overwrite,
+            desktop_conflict_policy: ConflictPolicy::Overwrite,
             desktop: sample_desktop("Mystery"),
             icon: Some(ExtractedIcon {
                 bytes: b"not-an-image".to_vec(),
@@ -890,6 +1029,7 @@ mod tests {
             target_filename: None,
             move_file: true,
             conflict_policy: ConflictPolicy::FailIfExists,
+            desktop_conflict_policy: ConflictPolicy::Overwrite,
             desktop: sample_desktop("Same App"),
             icon: None,
             xdg_data_home_override: Some(xdg_data),
@@ -925,6 +1065,7 @@ mod tests {
             target_filename: None,
             move_file: false,
             conflict_policy: ConflictPolicy::FailIfExists,
+            desktop_conflict_policy: ConflictPolicy::Overwrite,
             desktop: DesktopEntryOptions {
                 enabled: false,
                 ..Default::default()
@@ -955,6 +1096,209 @@ mod tests {
         let res_over = install_appimage(&overwrite_req).unwrap();
         assert_eq!(res_over.installed_path, existing);
         assert_eq!(fs::read(&existing).unwrap(), b"new-version");
+    }
+
+    /// Request copying a fresh `<file_name>` AppImage into `target_dir` with a `name` entry.
+    fn desktop_request(tmp: &Path, file_name: &str, name: &str) -> InstallRequest {
+        let src = tmp.join("downloads").join(file_name);
+        fs::create_dir_all(src.parent().unwrap()).unwrap();
+        fs::write(&src, b"payload").unwrap();
+        InstallRequest {
+            source_path: src,
+            target_dir: tmp.join("Applications"),
+            target_filename: None,
+            move_file: false,
+            conflict_policy: ConflictPolicy::Overwrite,
+            desktop_conflict_policy: ConflictPolicy::Overwrite,
+            desktop: sample_desktop(name),
+            icon: Some(sample_svg_icon()),
+            xdg_data_home_override: Some(tmp.join("xdg-data")),
+        }
+    }
+
+    fn write_user_launcher(data_home: &Path, filename: &str) -> PathBuf {
+        let path = data_home.join("applications").join(filename);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox %u\n",
+        )
+        .unwrap();
+        path
+    }
+
+    #[test]
+    fn desktop_conflict_distinguishes_missing_foreign_instally_and_reinstall() {
+        let tmp = tempdir().unwrap();
+        let data_home = tmp.path().join("xdg-data");
+        let exec = tmp.path().join("Applications").join("Firefox.AppImage");
+        let opts = sample_desktop("Firefox");
+
+        assert_eq!(
+            check_desktop_entry_conflict(&data_home, &opts, &exec),
+            DesktopEntryConflict::None
+        );
+
+        let user_launcher = write_user_launcher(&data_home, "firefox.desktop");
+        assert_eq!(
+            check_desktop_entry_conflict(&data_home, &opts, &exec),
+            DesktopEntryConflict::Foreign
+        );
+
+        let disabled = DesktopEntryOptions {
+            enabled: false,
+            ..opts.clone()
+        };
+        assert_eq!(
+            check_desktop_entry_conflict(&data_home, &disabled, &exec),
+            DesktopEntryConflict::None,
+            "no conflict when no .desktop entry will be written"
+        );
+
+        // Instally's own entry for another AppImage path.
+        fs::remove_file(&user_launcher).unwrap();
+        let other = tmp.path().join("elsewhere").join("Firefox-old.AppImage");
+        fs::write(&user_launcher, render_desktop_entry(&opts, &other, None)).unwrap();
+        assert_eq!(
+            check_desktop_entry_conflict(&data_home, &opts, &exec),
+            DesktopEntryConflict::Instally
+        );
+
+        // Instally's own entry for this very AppImage path is a reinstall, not a conflict.
+        fs::write(&user_launcher, render_desktop_entry(&opts, &exec, None)).unwrap();
+        assert_eq!(
+            check_desktop_entry_conflict(&data_home, &opts, &exec),
+            DesktopEntryConflict::None
+        );
+
+        // Following the live Name: a different slug no longer collides.
+        assert_eq!(
+            check_desktop_entry_conflict(&data_home, &sample_desktop("Firefox Nightly"), &other),
+            DesktopEntryConflict::None
+        );
+    }
+
+    #[test]
+    fn desktop_conflict_overwrite_replaces_foreign_launcher() {
+        let tmp = tempdir().unwrap();
+        let req = desktop_request(tmp.path(), "Firefox.AppImage", "Firefox");
+        let data_home = req.xdg_data_home_override.clone().unwrap();
+        let launcher = write_user_launcher(&data_home, "firefox.desktop");
+
+        let result = install_appimage(&req).unwrap();
+        assert_eq!(
+            result.desktop_entry_path.as_deref(),
+            Some(launcher.as_path())
+        );
+        assert!(
+            fs::read_to_string(&launcher)
+                .unwrap()
+                .contains("X-Installed-By=instally\n")
+        );
+    }
+
+    #[test]
+    fn desktop_conflict_keep_both_uses_unique_slug_for_entry_and_icon() {
+        let tmp = tempdir().unwrap();
+        let mut req = desktop_request(tmp.path(), "Firefox.AppImage", "Firefox");
+        req.desktop_conflict_policy = ConflictPolicy::KeepBoth;
+        let data_home = req.xdg_data_home_override.clone().unwrap();
+        let launcher = write_user_launcher(&data_home, "firefox.desktop");
+        let original = fs::read_to_string(&launcher).unwrap();
+
+        let result = install_appimage(&req).unwrap();
+        let apps = data_home.join("applications");
+        assert_eq!(
+            result.desktop_entry_path,
+            Some(apps.join("firefox-2.desktop"))
+        );
+        assert_eq!(
+            result.icon_path,
+            Some(data_home.join("icons/instally/firefox-2.svg"))
+        );
+        assert_eq!(
+            fs::read_to_string(&launcher).unwrap(),
+            original,
+            "user launcher untouched"
+        );
+        let written = fs::read_to_string(apps.join("firefox-2.desktop")).unwrap();
+        assert!(written.contains("Name=Firefox\n"));
+
+        // Reinstalling the same AppImage reuses its own -2 entry instead of piling up -3.
+        let again = install_appimage(&req).unwrap();
+        assert_eq!(
+            again.desktop_entry_path,
+            Some(apps.join("firefox-2.desktop"))
+        );
+
+        // A different AppImage with the same name gets the next free slug.
+        let mut other = desktop_request(tmp.path(), "Firefox-Beta.AppImage", "Firefox");
+        other.desktop_conflict_policy = ConflictPolicy::KeepBoth;
+        let third = install_appimage(&other).unwrap();
+        assert_eq!(
+            third.desktop_entry_path,
+            Some(apps.join("firefox-3.desktop"))
+        );
+    }
+
+    #[test]
+    fn desktop_conflict_fail_if_exists_errors_before_touching_entry_or_icon() {
+        let tmp = tempdir().unwrap();
+        let mut req = desktop_request(tmp.path(), "Firefox.AppImage", "Firefox");
+        req.desktop_conflict_policy = ConflictPolicy::FailIfExists;
+        let data_home = req.xdg_data_home_override.clone().unwrap();
+        let launcher = write_user_launcher(&data_home, "firefox.desktop");
+
+        assert!(matches!(
+            install_appimage(&req),
+            Err(InstallError::DesktopEntryAlreadyExists(path)) if path == launcher
+        ));
+        assert!(!data_home.join("icons/instally/firefox.svg").exists());
+    }
+
+    #[test]
+    fn reinstalling_same_appimage_is_not_a_desktop_conflict() {
+        let tmp = tempdir().unwrap();
+        let mut req = desktop_request(tmp.path(), "Firefox.AppImage", "Firefox");
+        req.desktop_conflict_policy = ConflictPolicy::FailIfExists;
+        let first = install_appimage(&req).unwrap();
+        let data_home = req.xdg_data_home_override.clone().unwrap();
+        assert_eq!(
+            check_desktop_entry_conflict(&data_home, &req.desktop, &first.installed_path),
+            DesktopEntryConflict::None
+        );
+        let second = install_appimage(&req).unwrap();
+        assert_eq!(second.desktop_entry_path, first.desktop_entry_path);
+    }
+
+    #[test]
+    fn planned_install_path_follows_appimage_conflict_policy() {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path().join("Applications");
+        fs::create_dir_all(&dir).unwrap();
+        let src = tmp.path().join("App.AppImage");
+        fs::write(&src, b"new").unwrap();
+
+        let plain = dir.join("App.AppImage");
+        assert_eq!(
+            planned_install_path(&dir, "App.AppImage", &src, ConflictPolicy::KeepBoth),
+            plain
+        );
+
+        fs::write(&plain, b"old").unwrap();
+        assert_eq!(
+            planned_install_path(&dir, "App.AppImage", &src, ConflictPolicy::Overwrite),
+            plain
+        );
+        assert_eq!(
+            planned_install_path(&dir, "App.AppImage", &src, ConflictPolicy::KeepBoth),
+            dir.join("App-2.AppImage")
+        );
+        // Installing a file from its own destination is never a conflict.
+        assert_eq!(
+            planned_install_path(&dir, "App.AppImage", &plain, ConflictPolicy::KeepBoth),
+            plain
+        );
     }
 
     #[test]
