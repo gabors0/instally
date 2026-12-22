@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/demo.gif" alt="Instally demo: dropping an AppImage, choosing a destination folder, and installing it" width="736" />
+  <img src="docs/screenshots/demo.gif" alt="Instally demo: opening an AppImage from the file manager with Open with Instally, dragging it onto the folder, and installing it" width="736" />
 </p>
 
 ---
