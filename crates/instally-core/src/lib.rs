@@ -19,4 +19,5 @@ pub use desktop::{
 pub use installer::{
     ConflictPolicy, InstallError, InstallRequest, InstallResult, check_target_conflict,
     format_bytes, install_appimage, installed_icon_path, launch_installed_app, open_url,
+    validate_target_dir,
 };

@@ -5,7 +5,7 @@ use instally_core::{
     InstallResult, InstallyConfig, check_target_conflict, collapse_tilde, desktop_filename,
     desktop_slug, expand_tilde, host_xdg_data_home, inspect_appimage, install_appimage,
     installed_icon_path, launch_installed_app, load_config, open_url, render_desktop_entry,
-    save_config,
+    save_config, validate_target_dir,
 };
 use rune::{Live, Pixels, TextEdit, Tx};
 
@@ -296,6 +296,12 @@ impl AppState {
             return;
         }
         let expanded = expand_tilde(trimmed);
+        if let Err(err) = validate_target_dir(&expanded) {
+            self.error_banner = Some(err.to_string());
+            self.target_dir_edit = TextEdit::new(collapse_tilde(&self.target_dir));
+            return;
+        }
+        self.error_banner = None;
         self.target_dir = expanded;
         self.target_dir_edit = TextEdit::new(collapse_tilde(&self.target_dir));
         self.refresh_conflict();

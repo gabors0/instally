@@ -21,7 +21,6 @@
       <li>Drag-and-drop installation with macOS-inspired tactile feedback</li>
       <li>Automatic desktop launcher creation and icon extraction</li>
       <li>File manager "Open With" integration for AppImage files</li>
-      <li>Clean management and uninstallation of integrated AppImages</li>
     </ul>
   </description>
 
@@ -58,7 +57,6 @@
   <keywords>
     <keyword>AppImage</keyword>
     <keyword>Installer</keyword>
-    <keyword>Desktop</keyword>
     <keyword>Launcher</keyword>
   </keywords>
 

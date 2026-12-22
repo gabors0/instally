@@ -24,6 +24,14 @@ pub enum InstallError {
     TargetAlreadyExists(PathBuf),
     #[error("invalid target filename: {0}")]
     InvalidTargetFilename(String),
+    #[error(
+        "install folder is not shared with the host from this Flatpak sandbox: {0} (choose a folder inside your home directory, or grant access with flatpak override)"
+    )]
+    TargetOutsideSandbox(PathBuf),
+    #[error(
+        "folder picker returned a Flatpak portal path ({0}) that cannot be used as a host install path (choose a folder inside your home directory, or grant access with flatpak override)"
+    )]
+    TargetPortalPath(PathBuf),
     #[error("I/O error during installation: {0}")]
     Io(#[from] io::Error),
 }
@@ -247,6 +255,219 @@ fn remove_stale_sibling_icons(data_home: &Path, slug: &str, keep_format: IconFor
     }
 }
 
+fn unescape_mountinfo_path(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\'
+            && i + 3 < bytes.len()
+            && bytes[i + 1..i + 4].iter().all(|b| (b'0'..=b'7').contains(b))
+        {
+            let val = ((bytes[i + 1] - b'0') << 6)
+                | ((bytes[i + 2] - b'0') << 3)
+                | (bytes[i + 3] - b'0');
+            out.push(val);
+            i += 4;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn normalize_lexical(path: &Path) -> PathBuf {
+    use std::path::Component;
+
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::Prefix(p) => out.push(p.as_os_str()),
+            Component::RootDir => out.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !matches!(out.components().next_back(), Some(Component::RootDir) | None) {
+                    out.pop();
+                }
+            }
+            Component::Normal(part) => out.push(part),
+        }
+    }
+    out
+}
+
+/// Resolves `path` to an absolute path, canonicalizing the deepest existing ancestor so symlinks
+/// cannot mask a destination outside the host-shared filesystem.
+fn resolve_target_path(path: &Path) -> PathBuf {
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else if let Ok(cwd) = std::env::current_dir() {
+        cwd.join(path)
+    } else {
+        path.to_path_buf()
+    };
+    let normalized = normalize_lexical(&abs);
+
+    let mut ancestor = normalized.as_path();
+    let mut tail: Vec<&OsStr> = Vec::new();
+    loop {
+        if let Ok(canon) = fs::canonicalize(ancestor) {
+            let mut full = canon;
+            for part in tail.into_iter().rev() {
+                full.push(part);
+            }
+            return normalize_lexical(&full);
+        }
+        let Some(parent) = ancestor.parent() else {
+            return normalized;
+        };
+        if let Some(name) = ancestor.file_name() {
+            tail.push(name);
+        }
+        if parent == ancestor {
+            return normalized;
+        }
+        ancestor = parent;
+    }
+}
+
+fn is_portal_doc_path(path: &Path) -> bool {
+    if path.starts_with("/run/flatpak/doc") {
+        return true;
+    }
+    // Older Flatpak versions mount the document portal at /run/user/<uid>/doc.
+    let mut comps = path.components();
+    matches!(
+        (comps.next(), comps.next(), comps.next(), comps.next(), comps.next()),
+        (
+            Some(std::path::Component::RootDir),
+            Some(std::path::Component::Normal(c1)),
+            Some(std::path::Component::Normal(c2)),
+            Some(std::path::Component::Normal(_uid)),
+            Some(std::path::Component::Normal(c4)),
+        ) if c1 == "run" && c2 == "user" && c4 == "doc"
+    )
+}
+
+fn is_non_host_fstype(fstype: &str) -> bool {
+    matches!(
+        fstype,
+        "tmpfs"
+            | "ramfs"
+            | "fuse.portal"
+            | "proc"
+            | "sysfs"
+            | "devtmpfs"
+            | "devpts"
+            | "nsfs"
+            | "cgroup"
+            | "cgroup2"
+            | "autofs"
+            | "mqueue"
+            | "hugetlbfs"
+            | "securityfs"
+            | "debugfs"
+            | "tracefs"
+    )
+}
+
+fn is_sandbox_internal_mount(mount_point: &Path) -> bool {
+    mount_point == Path::new("/")
+        || mount_point.starts_with("/app")
+        || mount_point.starts_with("/usr")
+        || mount_point.starts_with("/etc")
+        || mount_point.starts_with("/dev")
+        || mount_point.starts_with("/proc")
+        || mount_point.starts_with("/sys")
+        || mount_point.starts_with("/run")
+        || mount_point.starts_with("/tmp")
+        || mount_point.starts_with("/var/cache")
+        || mount_point.starts_with("/var/data")
+        || mount_point.starts_with("/var/config")
+        || mount_point.starts_with("/var/tmp")
+}
+
+/// Validates a resolved target directory against the Flatpak sandbox's mount table.
+///
+/// Inside Flatpak, `/` is a writable `tmpfs`, `/run/flatpak/doc` is the document portal, and
+/// masked folders like `~/.local/share/flatpak` or `~/.var/app` are mounted as private `tmpfs`.
+/// Installing into any of those would either vanish when the sandbox exits (losing the AppImage
+/// in Move mode) or write a broken portal path into `.desktop` entries.
+pub(crate) fn validate_flatpak_target_dir(
+    target_dir: &Path,
+    home: Option<&Path>,
+    mountinfo: Option<&str>,
+) -> Result<(), InstallError> {
+    let resolved = resolve_target_path(target_dir);
+
+    if is_portal_doc_path(&resolved) {
+        return Err(InstallError::TargetPortalPath(target_dir.to_path_buf()));
+    }
+
+    if let Some(info) = mountinfo {
+        let mut best: Option<(usize, PathBuf, String, String)> = None;
+        for line in info.lines() {
+            let Some((pre, post)) = line.split_once(" - ") else {
+                continue;
+            };
+            let pre_fields: Vec<&str> = pre.split_whitespace().collect();
+            let post_fields: Vec<&str> = post.split_whitespace().collect();
+            if pre_fields.len() < 6 || post_fields.is_empty() {
+                continue;
+            }
+            let mount_point = PathBuf::from(unescape_mountinfo_path(pre_fields[4]));
+            if !resolved.starts_with(&mount_point) {
+                continue;
+            }
+            let depth = mount_point.as_os_str().len();
+            if best.as_ref().is_none_or(|(best_depth, ..)| depth >= *best_depth) {
+                best = Some((
+                    depth,
+                    mount_point,
+                    pre_fields[5].to_string(),
+                    post_fields[0].to_string(),
+                ));
+            }
+        }
+
+        if let Some((_, mount_point, mount_opts, fstype)) = best {
+            let read_only = mount_opts.split(',').any(|opt| opt == "ro");
+            if read_only || is_non_host_fstype(&fstype) || is_sandbox_internal_mount(&mount_point) {
+                return Err(InstallError::TargetOutsideSandbox(target_dir.to_path_buf()));
+            }
+            return Ok(());
+        }
+    }
+
+    // Fallback if /proc/self/mountinfo could not be read: allow only non-masked paths under $HOME.
+    if let Some(home_dir) = home {
+        let home_resolved = resolve_target_path(home_dir);
+        if resolved.starts_with(&home_resolved)
+            && !resolved.starts_with(home_resolved.join(".var/app"))
+            && !resolved.starts_with(home_resolved.join(".local/share/flatpak"))
+        {
+            return Ok(());
+        }
+    }
+
+    Err(InstallError::TargetOutsideSandbox(target_dir.to_path_buf()))
+}
+
+/// Validates that `target_dir` is a host-visible writable directory when running inside a
+/// Flatpak sandbox. Outside Flatpak, any directory is accepted.
+pub fn validate_target_dir(target_dir: &Path) -> Result<(), InstallError> {
+    if !is_flatpak() {
+        return Ok(());
+    }
+    let expanded = expand_tilde(&target_dir.to_string_lossy());
+    let home = std::env::var_os("HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    let mountinfo = fs::read_to_string("/proc/self/mountinfo").ok();
+    validate_flatpak_target_dir(&expanded, home.as_deref(), mountinfo.as_deref())
+}
+
 /// Installs an AppImage according to `req`.
 ///
 /// Moves or copies the AppImage into `target_dir`, marks it executable, and optionally installs
@@ -265,6 +486,7 @@ pub fn install_appimage(req: &InstallRequest) -> Result<InstallResult, InstallEr
     }
 
     let target_dir = expand_tilde(&req.target_dir.to_string_lossy());
+    validate_target_dir(&target_dir)?;
     fs::create_dir_all(&target_dir)?;
 
     let raw_filename = match req.target_filename.as_deref() {
@@ -766,6 +988,99 @@ mod tests {
         assert!(matches!(
             launch_installed_app(&missing),
             Err(InstallError::SourceNotFound(_))
+        ));
+    }
+
+    #[test]
+    fn flatpak_target_validation_accepts_host_mounts_and_rejects_ephemeral_or_portal_paths() {
+        let mountinfo = "\
+1314 803 0:94 /newroot / rw,nosuid,nodev - tmpfs tmpfs rw
+1524 1314 0:38 /runtime /usr ro,nosuid,nodev - btrfs /dev/nvme0n1p3 rw
+1525 1314 0:38 /app /app ro,nosuid,nodev - btrfs /dev/nvme0n1p3 rw
+1600 1314 0:38 /var/data /var/data rw,nosuid,nodev - btrfs /dev/nvme0n1p3 rw
+1601 1314 0:95 / /run/flatpak/doc rw,nosuid,nodev - fuse.portal portal rw
+1602 1314 0:96 / /tmp rw,nosuid,nodev - tmpfs tmpfs rw
+1603 1314 0:38 /home/alice /home/alice rw,nosuid,nodev - btrfs /dev/nvme0n1p3 rw
+1604 1314 0:97 / /home/alice/.local/share/flatpak rw,nosuid,nodev - tmpfs tmpfs rw
+1605 1314 0:98 / /home/alice/.var/app rw,nosuid,nodev - tmpfs tmpfs rw
+1606 1314 0:40 /mnt/extra /mnt/extra rw,nosuid,nodev - ext4 /dev/sdb1 rw
+1607 1314 0:41 /mnt/readonly /mnt/readonly ro,nosuid,nodev - ext4 /dev/sdc1 ro
+1608 1314 0:42 /mnt/my\\040drive /mnt/my\\040drive rw,nosuid,nodev - ext4 /dev/sdd1 rw
+";
+        let home = Some(Path::new("/home/alice"));
+
+        // Allowed: inside $HOME (existing or not-yet-created subdirectories) and overridden host mounts
+        assert!(validate_flatpak_target_dir(
+            Path::new("/home/alice/Applications"),
+            home,
+            Some(mountinfo),
+        )
+        .is_ok());
+        assert!(validate_flatpak_target_dir(
+            Path::new("/home/alice/.local/bin"),
+            home,
+            Some(mountinfo),
+        )
+        .is_ok());
+        assert!(validate_flatpak_target_dir(
+            Path::new("/mnt/extra/apps"),
+            home,
+            Some(mountinfo),
+        )
+        .is_ok());
+        assert!(validate_flatpak_target_dir(
+            Path::new("/mnt/my drive/apps"),
+            home,
+            Some(mountinfo),
+        )
+        .is_ok());
+
+        // Rejected: writable tmpfs root outside $HOME
+        for bad in [
+            "/mnt/disk/apps",
+            "/opt/apps",
+            "/media/usb/apps",
+            "/srv/apps",
+            "/data/apps",
+            "/tmp/apps",
+            "/var/data/apps",
+            "/home/alice/.local/share/flatpak/apps",
+            "/home/alice/.var/app/other/apps",
+            "/mnt/readonly/apps",
+            "/home/alice/../../opt/apps",
+        ] {
+            assert!(
+                matches!(
+                    validate_flatpak_target_dir(Path::new(bad), home, Some(mountinfo)),
+                    Err(InstallError::TargetOutsideSandbox(_))
+                ),
+                "expected TargetOutsideSandbox for {bad}"
+            );
+        }
+
+        // Rejected: Flatpak document portal paths
+        for portal in [
+            "/run/flatpak/doc/1a2b3c4d/apps",
+            "/run/user/1000/doc/1a2b3c4d/apps",
+        ] {
+            assert!(
+                matches!(
+                    validate_flatpak_target_dir(Path::new(portal), home, Some(mountinfo)),
+                    Err(InstallError::TargetPortalPath(_))
+                ),
+                "expected TargetPortalPath for {portal}"
+            );
+        }
+
+        // Fallback when mountinfo is unavailable: allow $HOME, reject outside & masked subdirs
+        assert!(validate_flatpak_target_dir(Path::new("/home/alice/Applications"), home, None).is_ok());
+        assert!(matches!(
+            validate_flatpak_target_dir(Path::new("/opt/apps"), home, None),
+            Err(InstallError::TargetOutsideSandbox(_))
+        ));
+        assert!(matches!(
+            validate_flatpak_target_dir(Path::new("/home/alice/.var/app/foo"), home, None),
+            Err(InstallError::TargetOutsideSandbox(_))
         ));
     }
 }
