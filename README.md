@@ -23,7 +23,7 @@
 Expand the **Entry** drawer to customize the launcher name, comment, freedesktop categories, extra launch arguments, and terminal toggle—or preview the generated `.desktop` file before installing.
 
 <p align="center">
-  <img src="docs/screenshots/desktop-entry.png" alt="Instally .desktop entry customization panel" width="607" />
+  <img src="docs/screenshots/customize.png" alt="Instally .desktop entry customization panel" width="580" />
 </p>
 
 ## Features
