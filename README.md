@@ -13,6 +13,12 @@
 </p>
 
 <p align="center">
+  <a href="https://flatpark.org/apps/io.github.gabors0.Instally">
+    <img src="https://flatpark.org/badges/get-it-on-flatpark.svg" alt="Get it on FlatPark">
+  </a>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/demo.gif" alt="Instally demo: opening an AppImage from the file manager with Open with Instally, dragging it onto the folder, and installing it" width="736" />
 </p>
 
@@ -61,6 +67,17 @@ To update or uninstall:
 flatpak update --user io.github.gabors0.Instally
 flatpak uninstall --user io.github.gabors0.Instally
 ```
+
+### From FlatPark
+
+Instally is also available on [FlatPark](https://flatpark.org/apps/io.github.gabors0.Instally). Add the FlatPark remote once, then install:
+
+```bash
+flatpak --user remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+flatpak --user install flatpark io.github.gabors0.Instally
+```
+
+Drop `--user` from both commands for a system-wide install.
 
 ### From a `.flatpak` bundle
 
