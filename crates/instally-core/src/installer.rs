@@ -503,6 +503,13 @@ fn is_non_host_fstype(fstype: &str) -> bool {
 }
 
 fn is_sandbox_internal_mount(mount_point: &Path) -> bool {
+    // Fedora, Arch, and other udisks2-based distros mount removable drives under /run/media.
+    // Allow host-shared mounts under /run/media when explicitly granted (e.g. via flatpak
+    // override --filesystem=/run/media); unmounted paths still fall through to / or /run/media's
+    // tmpfs and are rejected by `is_non_host_fstype`.
+    let is_internal_run =
+        mount_point.starts_with("/run") && !mount_point.starts_with("/run/media");
+
     mount_point == Path::new("/")
         || mount_point.starts_with("/app")
         || mount_point.starts_with("/usr")
@@ -510,7 +517,7 @@ fn is_sandbox_internal_mount(mount_point: &Path) -> bool {
         || mount_point.starts_with("/dev")
         || mount_point.starts_with("/proc")
         || mount_point.starts_with("/sys")
-        || mount_point.starts_with("/run")
+        || is_internal_run
         || mount_point.starts_with("/tmp")
         || mount_point.starts_with("/var/cache")
         || mount_point.starts_with("/var/data")
@@ -1384,6 +1391,7 @@ mod tests {
             "/mnt/disk/apps",
             "/opt/apps",
             "/media/usb/apps",
+            "/run/media/alice/USB/apps",
             "/srv/apps",
             "/data/apps",
             "/tmp/apps",
@@ -1424,6 +1432,74 @@ mod tests {
         ));
         assert!(matches!(
             validate_flatpak_target_dir(Path::new("/home/alice/.var/app/foo"), home, None),
+            Err(InstallError::TargetOutsideSandbox(_))
+        ));
+    }
+
+    #[test]
+    fn flatpak_target_validation_allows_overridden_run_media_drives() {
+        // Simulates `flatpak override --filesystem=/run/media` (or `--filesystem=host`) on
+        // Fedora/Arch where `/run/media` itself is on the host's `/run` tmpfs and removable
+        // drives are mounted underneath `/run/media/<user>/<label>`.
+        let mountinfo = "\
+1314 803 0:94 /newroot / rw,nosuid,nodev - tmpfs tmpfs rw
+1601 1314 0:95 / /run/flatpak/doc rw,nosuid,nodev - fuse.portal portal rw
+1603 1314 0:38 /home/alice /home/alice rw,nosuid,nodev - btrfs /dev/nvme0n1p3 rw
+1686 1314 0:31 /media /run/media rw,nosuid,nodev master:14 - tmpfs tmpfs rw
+1687 1686 8:17 / /run/media/alice/USB rw,nosuid,nodev - ext4 /dev/sdb1 rw
+1688 1686 8:33 / /run/media/alice/My\\040Drive rw,nosuid,nodev - exfat /dev/sdc1 rw
+1689 1686 8:49 / /run/media/alice/ReadOnly ro,nosuid,nodev - vfat /dev/sdd1 ro
+1697 1314 0:38 /root /run/host/root rw,nosuid,nodev - btrfs /dev/nvme0n1p3 rw
+1698 1314 8:65 / /run/media2/disk rw,nosuid,nodev - ext4 /dev/sde1 rw
+";
+        let home = Some(Path::new("/home/alice"));
+
+        for good in [
+            "/run/media/alice/USB",
+            "/run/media/alice/USB/Applications",
+            "/run/media/alice/My Drive/apps",
+        ] {
+            assert!(
+                validate_flatpak_target_dir(Path::new(good), home, Some(mountinfo)).is_ok(),
+                "expected Ok for {good}"
+            );
+        }
+
+        // Unmounted paths under `/run/media` hit the `/run/media` tmpfs and stay rejected;
+        // read-only drives, `/run/host/*`, and sibling `/run/media2` mounts stay rejected too.
+        for bad in [
+            "/run/media",
+            "/run/media/alice/Unmounted/apps",
+            "/run/media/alice/ReadOnly/apps",
+            "/run/host/root/opt/apps",
+            "/run/media2/disk/apps",
+        ] {
+            assert!(
+                matches!(
+                    validate_flatpak_target_dir(Path::new(bad), home, Some(mountinfo)),
+                    Err(InstallError::TargetOutsideSandbox(_))
+                ),
+                "expected TargetOutsideSandbox for {bad}"
+            );
+        }
+
+        // Single-drive override (`--filesystem=/run/media/alice/USB`) accepts only that drive.
+        let single_drive_mountinfo = "\
+1314 803 0:94 /newroot / rw,nosuid,nodev - tmpfs tmpfs rw
+1687 1314 8:17 / /run/media/alice/USB rw,nosuid,nodev - ext4 /dev/sdb1 rw
+";
+        assert!(validate_flatpak_target_dir(
+            Path::new("/run/media/alice/USB/apps"),
+            home,
+            Some(single_drive_mountinfo),
+        )
+        .is_ok());
+        assert!(matches!(
+            validate_flatpak_target_dir(
+                Path::new("/run/media/alice/Other/apps"),
+                home,
+                Some(single_drive_mountinfo),
+            ),
             Err(InstallError::TargetOutsideSandbox(_))
         ));
     }
