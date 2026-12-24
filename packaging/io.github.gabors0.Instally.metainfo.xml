@@ -77,6 +77,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="1.4" date="2026-12-24">
+      <description>
+        <p>Allow installing to mounted removable drives under /run/media when granted via Flatpak override, such as on Fedora and Arch.</p>
+      </description>
+    </release>
     <release version="1.3" date="2026-12-22">
       <description>
         <p>Warn when a launcher with the same name already exists, and keep it by installing alongside it unless you choose to overwrite. The Entry button now sits next to the .desktop switch, and the Flatpak build refuses install folders that are not shared with the host.</p>
